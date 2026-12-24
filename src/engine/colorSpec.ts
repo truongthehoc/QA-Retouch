@@ -65,6 +65,22 @@ export const HSL_BANDS = [
 
 export type HslBandKey = (typeof HSL_BANDS)[number]["key"];
 
+export function getHslBandGradients(centerDeg: number): {
+  hue: string;
+  sat: string;
+  lum: string;
+} {
+  const wrap = (deg: number) => ((deg % 360) + 360) % 360;
+  const hNeg = wrap(centerDeg - 45);
+  const hMid = wrap(centerDeg);
+  const hPos = wrap(centerDeg + 45);
+  return {
+    hue: `linear-gradient(to right, hsl(${hNeg}, 85%, 52%), hsl(${hMid}, 90%, 52%), hsl(${hPos}, 85%, 52%))`,
+    sat: `linear-gradient(to right, hsl(${hMid}, 0%, 52%), hsl(${hMid}, 92%, 52%))`,
+    lum: `linear-gradient(to right, hsl(${hMid}, 65%, 14%), hsl(${hMid}, 88%, 50%), hsl(${hMid}, 75%, 88%))`,
+  };
+}
+
 export const DEFAULT_HSL_BAND: HslBand = { hue: 0, sat: 0, lum: 0 };
 
 export function createDefaultHsl(): ColorState["hsl"] {
@@ -101,6 +117,80 @@ export function createDefaultCurves(): ColorState["curves"] {
   };
 }
 
+export function createDefaultPresence(): NonNullable<ColorState["presence"]> {
+  return {
+    vibrance: 0,
+    saturation: 0,
+    dehaze: 0,
+  };
+}
+
+export function createDefaultDetail(): NonNullable<ColorState["detail"]> {
+  return {
+    sharpen: 0,
+    clarity: 0,
+    noiseReduction: 0,
+  };
+}
+
+export function createDefaultLens(): NonNullable<ColorState["lens"]> {
+  return {
+    distortion: 0,
+    chromaticAberration: 0,
+    vignette: 0,
+  };
+}
+
+export function createDefaultColorWheel() {
+  return { hue: 0, sat: 0, lum: 0 };
+}
+
+export function createDefaultColorGrading(): NonNullable<ColorState["colorGrading"]> {
+  return {
+    shadows: createDefaultColorWheel(),
+    midtones: createDefaultColorWheel(),
+    highlights: createDefaultColorWheel(),
+    blending: 0.5,
+    balance: 0,
+  };
+}
+
+export function cloneColorGrading(
+  cg?: ColorState["colorGrading"]
+): NonNullable<ColorState["colorGrading"]> {
+  const def = createDefaultColorGrading();
+  if (!cg) return def;
+  return {
+    shadows: { ...def.shadows, ...(cg.shadows ?? {}) },
+    midtones: { ...def.midtones, ...(cg.midtones ?? {}) },
+    highlights: { ...def.highlights, ...(cg.highlights ?? {}) },
+    blending: cg.blending ?? def.blending,
+    balance: cg.balance ?? def.balance,
+  };
+}
+
+export function createDefaultEffects(): NonNullable<ColorState["effects"]> {
+  return {
+    grainAmount: 0,
+    grainSize: 0.35,
+    grainRoughness: 0.5,
+    glow: 0,
+    fade: 0,
+  };
+}
+
+export function createDefaultCalibration(): NonNullable<ColorState["calibration"]> {
+  return {
+    shadowTint: 0,
+    redHue: 0,
+    redSat: 0,
+    greenHue: 0,
+    greenSat: 0,
+    blueHue: 0,
+    blueSat: 0,
+  };
+}
+
 export function createDefaultColorState(): ColorState {
   return {
     enabled: true,
@@ -114,6 +204,12 @@ export function createDefaultColorState(): ColorState {
       highlights: 0,
       shadows: 0,
     },
+    presence: createDefaultPresence(),
+    detail: createDefaultDetail(),
+    lens: createDefaultLens(),
+    colorGrading: createDefaultColorGrading(),
+    effects: createDefaultEffects(),
+    calibration: createDefaultCalibration(),
     hsl: createDefaultHsl(),
     curves: createDefaultCurves(),
     lut: {
@@ -130,6 +226,27 @@ export function cloneColorState(color: ColorState): ColorState {
     enabled: color.enabled,
     whiteBalance: { ...color.whiteBalance },
     basic: { ...color.basic },
+    presence: {
+      ...createDefaultPresence(),
+      ...(color.presence ?? {}),
+    },
+    detail: {
+      ...createDefaultDetail(),
+      ...(color.detail ?? {}),
+    },
+    lens: {
+      ...createDefaultLens(),
+      ...(color.lens ?? {}),
+    },
+    colorGrading: cloneColorGrading(color.colorGrading),
+    effects: {
+      ...createDefaultEffects(),
+      ...(color.effects ?? {}),
+    },
+    calibration: {
+      ...createDefaultCalibration(),
+      ...(color.calibration ?? {}),
+    },
     hsl: {
       red: { ...color.hsl.red },
       orange: { ...color.hsl.orange },
@@ -153,7 +270,13 @@ export function cloneColorState(color: ColorState): ColorState {
 export interface SyncColorGroups {
   whiteBalance: boolean;
   basic: boolean;
+  presence: boolean;
+  detail: boolean;
+  lens: boolean;
   hsl: boolean;
+  colorGrading: boolean;
+  effects: boolean;
+  calibration: boolean;
   curves: boolean;
   lut: boolean;
 }
@@ -167,8 +290,41 @@ export function applyColorGroups(
   next.enabled = source.enabled;
   if (groups.whiteBalance) next.whiteBalance = { ...source.whiteBalance };
   if (groups.basic) next.basic = { ...source.basic };
+  if (groups.presence) {
+    next.presence = {
+      ...createDefaultPresence(),
+      ...(source.presence ?? {}),
+    };
+  }
+  if (groups.detail) {
+    next.detail = {
+      ...createDefaultDetail(),
+      ...(source.detail ?? {}),
+    };
+  }
+  if (groups.lens) {
+    next.lens = {
+      ...createDefaultLens(),
+      ...(source.lens ?? {}),
+    };
+  }
   if (groups.hsl) {
     next.hsl = cloneColorState(source).hsl;
+  }
+  if (groups.colorGrading) {
+    next.colorGrading = cloneColorGrading(source.colorGrading);
+  }
+  if (groups.effects) {
+    next.effects = {
+      ...createDefaultEffects(),
+      ...(source.effects ?? {}),
+    };
+  }
+  if (groups.calibration) {
+    next.calibration = {
+      ...createDefaultCalibration(),
+      ...(source.calibration ?? {}),
+    };
   }
   if (groups.curves) {
     next.curves = cloneColorState(source).curves;

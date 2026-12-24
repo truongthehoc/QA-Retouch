@@ -1,12 +1,20 @@
 import { create } from "zustand";
 import {
   cloneColorState,
+  createDefaultCalibration,
+  createDefaultColorGrading,
   createDefaultColorState,
   createDefaultCurves,
+  createDefaultDetail,
+  createDefaultEffects,
   createDefaultHsl,
+  createDefaultLens,
+  createDefaultPresence,
 } from "../engine/colorSpec";
 import { createDefaultReshapeParams } from "../engine/reshapeSpec";
+import type { EditSuggestion } from "../engine/autoAnalyze";
 import type { ParsedLut3D } from "../engine/LutLoader";
+import type { HistogramData } from "../engine/WebGLPipeline";
 import type {
   ColorState,
   EditState,
@@ -18,7 +26,18 @@ import type {
 import type { BatchSyncTargetBackup } from "../utils/tauriBridge";
 
 export type CompareMode = "split" | "single";
-export type ColorGroupKey = "whiteBalance" | "basic" | "hsl" | "curves" | "lut";
+export type ColorGroupKey =
+  | "whiteBalance"
+  | "basic"
+  | "presence"
+  | "detail"
+  | "lens"
+  | "hsl"
+  | "colorGrading"
+  | "effects"
+  | "calibration"
+  | "curves"
+  | "lut";
 
 const MAX_UNDO_STACK = 40;
 
@@ -47,6 +66,9 @@ interface EditStore {
   lastSavedAt: string | null;
 
   loadedLut: ParsedLut3D | null;
+  histogram: HistogramData | null;
+  suggestions: EditSuggestion[];
+  appliedSuggestionIds: string[];
 
   // V0.3 Vision & Reshape state
   visionStatus: VisionStatus | null;
@@ -88,6 +110,10 @@ interface EditStore {
   undo: () => void;
   redo: () => void;
   setLoadedLut: (lut: ParsedLut3D | null) => void;
+  setHistogram: (data: HistogramData | null) => void;
+  setSuggestions: (items: EditSuggestion[]) => void;
+  applySuggestion: (id: string) => void;
+  applyAllSuggestions: () => void;
 
   // Vision & Reshape mutations
   setVisionStatus: (status: VisionStatus | null) => void;
@@ -122,8 +148,10 @@ export const useEditStore = create<EditStore>((set) => ({
   isSavingSidecar: false,
   isDirty: false,
   lastSavedAt: null,
-
   loadedLut: null,
+  histogram: null,
+  suggestions: [],
+  appliedSuggestionIds: [],
 
   visionStatus: null,
   faceAnalysis: null,
@@ -202,7 +230,13 @@ export const useEditStore = create<EditStore>((set) => ({
       const nextColor = cloneColorState(state.sidecar.color);
       if (group === "whiteBalance") nextColor.whiteBalance = { temperature: 0, tint: 0 };
       else if (group === "basic") nextColor.basic = { exposure: 0, contrast: 0, highlights: 0, shadows: 0 };
+      else if (group === "presence") nextColor.presence = createDefaultPresence();
+      else if (group === "detail") nextColor.detail = createDefaultDetail();
+      else if (group === "lens") nextColor.lens = createDefaultLens();
       else if (group === "hsl") nextColor.hsl = createDefaultHsl();
+      else if (group === "colorGrading") nextColor.colorGrading = createDefaultColorGrading();
+      else if (group === "effects") nextColor.effects = createDefaultEffects();
+      else if (group === "calibration") nextColor.calibration = createDefaultCalibration();
       else if (group === "curves") nextColor.curves = createDefaultCurves();
       else if (group === "lut") nextColor.lut = { enabled: false, id: null, filePath: null, intensity: 0 };
       return {
@@ -221,6 +255,7 @@ export const useEditStore = create<EditStore>((set) => ({
       return {
         sidecar: { ...state.sidecar, color: createDefaultColorState() },
         loadedLut: null,
+        appliedSuggestionIds: [],
         isDirty: true,
         undoStack: [...state.undoStack, prevSnap].slice(-MAX_UNDO_STACK),
         redoStack: [],
@@ -342,6 +377,46 @@ export const useEditStore = create<EditStore>((set) => ({
       };
     }),
 
+  setHistogram: (data) => set({ histogram: data }),
+  setSuggestions: (items) => set({ suggestions: items, appliedSuggestionIds: [] }),
+  applySuggestion: (id) =>
+    set((state) => {
+      if (!state.sidecar) return state;
+      const item = state.suggestions.find((s) => s.id === id);
+      if (!item) return state;
+      const prevSnap = cloneColorState(state.sidecar.color);
+      const nextColor = cloneColorState(state.sidecar.color);
+      item.apply(nextColor);
+      return {
+        sidecar: { ...state.sidecar, color: nextColor },
+        isDirty: true,
+        appliedSuggestionIds: state.appliedSuggestionIds.includes(id)
+          ? state.appliedSuggestionIds
+          : [...state.appliedSuggestionIds, id],
+        undoStack: [...state.undoStack, prevSnap].slice(-MAX_UNDO_STACK),
+        redoStack: [],
+      };
+    }),
+  applyAllSuggestions: () =>
+    set((state) => {
+      if (!state.sidecar || state.suggestions.length === 0) return state;
+      const pending = state.suggestions.filter(
+        (s) => !state.appliedSuggestionIds.includes(s.id)
+      );
+      if (pending.length === 0) return state;
+      const prevSnap = cloneColorState(state.sidecar.color);
+      const nextColor = cloneColorState(state.sidecar.color);
+      for (const item of pending) {
+        item.apply(nextColor);
+      }
+      return {
+        sidecar: { ...state.sidecar, color: nextColor },
+        isDirty: true,
+        appliedSuggestionIds: state.suggestions.map((s) => s.id),
+        undoStack: [...state.undoStack, prevSnap].slice(-MAX_UNDO_STACK),
+        redoStack: [],
+      };
+    }),
   setLastBatchSyncBackups: (backups) => set({ lastBatchSyncBackups: backups }),
 
   setCompareMode: (mode) => set({ compareMode: mode }),
@@ -360,6 +435,9 @@ export const useEditStore = create<EditStore>((set) => ({
       proxyHeight: 0,
       isLoadingProxy: false,
       isDirty: false,
+      histogram: null,
+      suggestions: [],
+      appliedSuggestionIds: [],
       faceAnalysis: null,
       visionError: null,
       selectedFaceId: null,

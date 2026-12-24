@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { ImagePlus, Loader2, MoveHorizontal } from "lucide-react";
+import { analyzeImageHistogram } from "../../engine/autoAnalyze";
 import { createIdentityLut3D } from "../../engine/LutLoader";
 import { WebGLPipeline } from "../../engine/WebGLPipeline";
 import { useEditStore } from "../../store/useEditStore";
@@ -38,6 +39,8 @@ export function CanvasViewport({ onOpenImage, onOpenFolder }: CanvasViewportProp
   const setPan = useEditStore((s) => s.setPan);
   const setSplitPosition = useEditStore((s) => s.setSplitPosition);
   const setSelectedFaceId = useEditStore((s) => s.setSelectedFaceId);
+  const setHistogram = useEditStore((s) => s.setHistogram);
+  const setSuggestions = useEditStore((s) => s.setSuggestions);
   const resetView = useEditStore((s) => s.resetView);
 
   const [webglError, setWebglError] = useState<string | null>(null);
@@ -45,6 +48,7 @@ export function CanvasViewport({ onOpenImage, onOpenFolder }: CanvasViewportProp
   const [isDraggingSplit, setIsDraggingSplit] = useState(false);
   const [vpSize, setVpSize] = useState({ w: 1, h: 1 });
   const panStartRef = useRef({ x: 0, y: 0, panX: 0, panY: 0 });
+  const histTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -54,6 +58,10 @@ export function CanvasViewport({ onOpenImage, onOpenFolder }: CanvasViewportProp
       pipelineRef.current = pipeline;
       setWebglError(null);
       return () => {
+        if (histTimerRef.current !== null) {
+          window.clearTimeout(histTimerRef.current);
+          histTimerRef.current = null;
+        }
         pipeline.dispose();
         pipelineRef.current = null;
       };
@@ -62,11 +70,9 @@ export function CanvasViewport({ onOpenImage, onOpenFolder }: CanvasViewportProp
     }
   }, []);
 
-  const renderCurrent = () => {
-    const pipeline = pipelineRef.current;
-    if (!pipeline) return;
+  const getRenderParams = () => {
     const state = useEditStore.getState();
-    pipeline.render({
+    return {
       compareMode: state.compareMode,
       splitPosition: state.splitPosition,
       showOriginal: state.holdOriginal,
@@ -77,7 +83,36 @@ export function CanvasViewport({ onOpenImage, onOpenFolder }: CanvasViewportProp
       reshape: state.sidecar?.portrait.reshape ?? null,
       faces: state.faceAnalysis?.faces ?? [],
       selectedFaceId: state.selectedFaceId,
-    });
+    };
+  };
+
+  const updateHistogramNow = () => {
+    const pipeline = pipelineRef.current;
+    if (!pipeline) return;
+    const data = pipeline.computeHistogram(getRenderParams());
+    setHistogram(data);
+  };
+
+  const scheduleHistogram = (immediate = false) => {
+    if (immediate) {
+      if (histTimerRef.current !== null) {
+        window.clearTimeout(histTimerRef.current);
+        histTimerRef.current = null;
+      }
+      updateHistogramNow();
+      return;
+    }
+    if (histTimerRef.current !== null) return;
+    histTimerRef.current = window.setTimeout(() => {
+      histTimerRef.current = null;
+      updateHistogramNow();
+    }, 50);
+  };
+
+  const renderCurrent = () => {
+    const pipeline = pipelineRef.current;
+    if (!pipeline) return;
+    pipeline.render(getRenderParams());
   };
 
   useEffect(() => {
@@ -85,6 +120,8 @@ export function CanvasViewport({ onOpenImage, onOpenFolder }: CanvasViewportProp
     if (!pipeline) return;
     if (!proxyUrl) {
       pipeline.clearTexture();
+      setHistogram(null);
+      setSuggestions([]);
       return;
     }
 
@@ -95,6 +132,12 @@ export function CanvasViewport({ onOpenImage, onOpenFolder }: CanvasViewportProp
       if (cancelled || !pipelineRef.current) return;
       pipelineRef.current.setImage(img);
       renderCurrent();
+      const origHist = pipelineRef.current.computeHistogram({
+        ...getRenderParams(),
+        showOriginal: true,
+      });
+      setSuggestions(analyzeImageHistogram(origHist));
+      scheduleHistogram(true);
     };
     img.onerror = () => {
       if (!cancelled) {
@@ -113,6 +156,7 @@ export function CanvasViewport({ onOpenImage, onOpenFolder }: CanvasViewportProp
     if (!pipeline) return;
     pipeline.setLut3D(loadedLut ?? createIdentityLut3D());
     renderCurrent();
+    if (proxyUrl) scheduleHistogram();
   }, [loadedLut]);
 
   useEffect(() => {
@@ -129,6 +173,11 @@ export function CanvasViewport({ onOpenImage, onOpenFolder }: CanvasViewportProp
     faceAnalysis,
     selectedFaceId,
   ]);
+
+  useEffect(() => {
+    if (!proxyUrl) return;
+    scheduleHistogram();
+  }, [color, holdOriginal, reshape, faceAnalysis, selectedFaceId]);
 
   useEffect(() => {
     const el = containerRef.current;

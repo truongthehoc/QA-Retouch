@@ -16,11 +16,24 @@ import {
   UserRound,
   X,
 } from "lucide-react";
-import { HSL_BANDS, type HslBandKey } from "../../engine/colorSpec";
+import {
+  cloneColorGrading,
+  createDefaultCalibration,
+  createDefaultDetail,
+  createDefaultEffects,
+  createDefaultLens,
+  createDefaultPresence,
+  getHslBandGradients,
+  HSL_BANDS,
+  type HslBandKey,
+} from "../../engine/colorSpec";
 import type { ReshapeParams } from "../../schemas/editState";
 import { useEditStore } from "../../store/useEditStore";
 import { useProjectStore, type ProxyMaxEdge } from "../../store/useProjectStore";
+import { AutoSuggestionsCard } from "../common/AutoSuggestionsCard";
+import { ColorWheel } from "../common/ColorWheel";
 import { CurveEditor, type CurveChannel } from "../common/CurveEditor";
+import { HistogramPanel } from "../common/HistogramPanel";
 import { StudioSlider } from "../common/StudioSlider";
 
 interface InspectorProps {
@@ -84,6 +97,7 @@ export function Inspector({
 
   const [activeTab, setActiveTab] = useState<InspectorTab>("color");
   const [activeHslBand, setActiveHslBand] = useState<HslBandKey>("orange");
+  const [activeCgZone, setActiveCgZone] = useState<"shadows" | "midtones" | "highlights">("midtones");
   const [activeCurveChannel, setActiveCurveChannel] = useState<CurveChannel>("master");
   const [showMeta, setShowMeta] = useState(false);
   const [showJson, setShowJson] = useState(false);
@@ -111,6 +125,10 @@ export function Inspector({
     { key: "noseNarrow", label: "Thu nhỏ mũi (Nose Narrow)" },
     { key: "smileLift", label: "Nâng khóe môi (Smile Lift)" },
   ];
+
+  const activeHslBandObj =
+    HSL_BANDS.find((b) => b.key === activeHslBand) ?? HSL_BANDS[0];
+  const hslGradients = getHslBandGradients(activeHslBandObj.centerDeg);
 
   return (
     <aside className="flex w-80 shrink-0 flex-col border-l border-studio-border bg-studio-panel">
@@ -141,6 +159,13 @@ export function Inspector({
           Nắn mặt (V0.3)
         </button>
       </div>
+
+      {/* Pinned Real-time Histogram */}
+      {sidecar && activeTab === "color" && (
+        <div className="shrink-0 border-b border-studio-border bg-studio-panel/95 px-3 py-2">
+          <HistogramPanel />
+        </div>
+      )}
 
       {/* Scrollable controls */}
       <div className="flex-1 space-y-3 overflow-y-auto p-3 text-xs">
@@ -200,6 +225,9 @@ export function Inspector({
               )}
             </section>
 
+            {/* Smart Auto-Analysis Suggestions */}
+            <AutoSuggestionsCard />
+
             {/* White Balance */}
             <section className="space-y-2 rounded-lg border border-studio-border bg-studio-elevated/50 p-2.5">
               <div className="flex items-center justify-between">
@@ -218,6 +246,7 @@ export function Inspector({
                 min={-1}
                 max={1}
                 step={0.01}
+                trackGradient="linear-gradient(to right, #2563eb, #60a5fa 28%, #e4e4e7 50%, #fbbf24 72%, #f97316)"
                 onInteractionStart={pushUndoSnapshot}
                 onChange={(v) =>
                   updateColor((c) => {
@@ -231,6 +260,7 @@ export function Inspector({
                 min={-1}
                 max={1}
                 step={0.01}
+                trackGradient="linear-gradient(to right, #10b981, #6ee7b7 28%, #e4e4e7 50%, #f0abfc 72%, #d946ef)"
                 onInteractionStart={pushUndoSnapshot}
                 onChange={(v) =>
                   updateColor((c) => {
@@ -258,6 +288,7 @@ export function Inspector({
                 min={-3}
                 max={3}
                 step={0.05}
+                trackGradient="linear-gradient(to right, #09090b, #3f3f46 25%, #8b8b96 50%, #d4d4d8 75%, #ffffff)"
                 format={(v) => `${v.toFixed(2)} EV`}
                 onInteractionStart={pushUndoSnapshot}
                 onChange={(v) =>
@@ -272,6 +303,7 @@ export function Inspector({
                 min={-1}
                 max={1}
                 step={0.01}
+                trackGradient="linear-gradient(to right, #71717a 0%, #9ca3af 38%, #27272a 55%, #f4f4f5 100%)"
                 onInteractionStart={pushUndoSnapshot}
                 onChange={(v) =>
                   updateColor((c) => {
@@ -285,6 +317,7 @@ export function Inspector({
                 min={-1}
                 max={1}
                 step={0.01}
+                trackGradient="linear-gradient(to right, #52525b, #a1a1aa 45%, #fef9c3 78%, #ffffff)"
                 onInteractionStart={pushUndoSnapshot}
                 onChange={(v) =>
                   updateColor((c) => {
@@ -298,10 +331,217 @@ export function Inspector({
                 min={-1}
                 max={1}
                 step={0.01}
+                trackGradient="linear-gradient(to right, #09090b, #27272a 32%, #71717a 72%, #d4d4d8)"
                 onInteractionStart={pushUndoSnapshot}
                 onChange={(v) =>
                   updateColor((c) => {
                     c.basic.shadows = v;
+                  })
+                }
+              />
+            </section>
+
+            {/* Màu sắc & Độ trong (Presence) */}
+            <section className="space-y-2 rounded-lg border border-studio-border bg-studio-elevated/50 p-2.5">
+              <div className="flex items-center justify-between">
+                <span className="text-[11px] font-semibold">Màu sắc &amp; Độ trong</span>
+                <button
+                  type="button"
+                  onClick={() => resetColorGroup("presence")}
+                  className="text-[10px] text-studio-muted hover:text-white"
+                >
+                  Reset
+                </button>
+              </div>
+              <StudioSlider
+                label="Vibrance (Rực rỡ tự nhiên)"
+                value={color.presence?.vibrance ?? 0}
+                min={-1}
+                max={1}
+                step={0.01}
+                trackGradient="linear-gradient(to right, #52525b, #94a3b8 32%, #38bdf8 62%, #a855f7 82%, #f43f5e)"
+                onInteractionStart={pushUndoSnapshot}
+                onChange={(v) =>
+                  updateColor((c) => {
+                    c.presence = {
+                      ...createDefaultPresence(),
+                      ...(c.presence ?? {}),
+                      vibrance: v,
+                    };
+                  })
+                }
+              />
+              <StudioSlider
+                label="Saturation (Bão hòa màu)"
+                value={color.presence?.saturation ?? 0}
+                min={-1}
+                max={1}
+                step={0.01}
+                trackGradient="linear-gradient(to right, #52525b, #a1a1aa 35%, #22c55e 58%, #eab308 78%, #ef4444)"
+                onInteractionStart={pushUndoSnapshot}
+                onChange={(v) =>
+                  updateColor((c) => {
+                    c.presence = {
+                      ...createDefaultPresence(),
+                      ...(c.presence ?? {}),
+                      saturation: v,
+                    };
+                  })
+                }
+              />
+              <StudioSlider
+                label="Dehaze (Khử sương mù)"
+                value={color.presence?.dehaze ?? 0}
+                min={-1}
+                max={1}
+                step={0.01}
+                trackGradient="linear-gradient(to right, #d4d4d8, #94a3b8 45%, #334155 75%, #0f172a)"
+                onInteractionStart={pushUndoSnapshot}
+                onChange={(v) =>
+                  updateColor((c) => {
+                    c.presence = {
+                      ...createDefaultPresence(),
+                      ...(c.presence ?? {}),
+                      dehaze: v,
+                    };
+                  })
+                }
+              />
+            </section>
+
+            {/* Chi tiết (Detail) */}
+            <section className="space-y-2 rounded-lg border border-studio-border bg-studio-elevated/50 p-2.5">
+              <div className="flex items-center justify-between">
+                <span className="text-[11px] font-semibold">Chi tiết (Detail)</span>
+                <button
+                  type="button"
+                  onClick={() => resetColorGroup("detail")}
+                  className="text-[10px] text-studio-muted hover:text-white"
+                >
+                  Reset
+                </button>
+              </div>
+              <StudioSlider
+                label="Clarity (Rõ nét cục bộ)"
+                value={color.detail?.clarity ?? 0}
+                min={-1}
+                max={1}
+                step={0.01}
+                trackGradient="linear-gradient(to right, #71717a, #9ca3af 38%, #0ea5e9 70%, #f8fafc)"
+                onInteractionStart={pushUndoSnapshot}
+                onChange={(v) =>
+                  updateColor((c) => {
+                    c.detail = {
+                      ...createDefaultDetail(),
+                      ...(c.detail ?? {}),
+                      clarity: v,
+                    };
+                  })
+                }
+              />
+              <StudioSlider
+                label="Sharpen (Độ sắc nét)"
+                value={color.detail?.sharpen ?? 0}
+                min={0}
+                max={1}
+                step={0.01}
+                defaultValue={0}
+                trackGradient="linear-gradient(to right, #3f3f46, #38bdf8 55%, #f8fafc)"
+                onInteractionStart={pushUndoSnapshot}
+                onChange={(v) =>
+                  updateColor((c) => {
+                    c.detail = {
+                      ...createDefaultDetail(),
+                      ...(c.detail ?? {}),
+                      sharpen: v,
+                    };
+                  })
+                }
+              />
+              <StudioSlider
+                label="Khử nhiễu (Noise Reduction)"
+                value={color.detail?.noiseReduction ?? 0}
+                min={0}
+                max={1}
+                step={0.01}
+                defaultValue={0}
+                trackGradient="linear-gradient(to right, #3f3f46, #14b8a6 55%, #99f6e4)"
+                onInteractionStart={pushUndoSnapshot}
+                onChange={(v) =>
+                  updateColor((c) => {
+                    c.detail = {
+                      ...createDefaultDetail(),
+                      ...(c.detail ?? {}),
+                      noiseReduction: v,
+                    };
+                  })
+                }
+              />
+            </section>
+
+            {/* Ống kính / Độ méo len (Lens Corrections) */}
+            <section className="space-y-2 rounded-lg border border-studio-border bg-studio-elevated/50 p-2.5">
+              <div className="flex items-center justify-between">
+                <span className="text-[11px] font-semibold">Ống kính (Lens)</span>
+                <button
+                  type="button"
+                  onClick={() => resetColorGroup("lens")}
+                  className="text-[10px] text-studio-muted hover:text-white"
+                >
+                  Reset
+                </button>
+              </div>
+              <StudioSlider
+                label="Độ méo len (Distortion)"
+                value={color.lens?.distortion ?? 0}
+                min={-1}
+                max={1}
+                step={0.01}
+                trackGradient="linear-gradient(to right, #6366f1, #818cf8 25%, #e4e4e7 50%, #fb923c 75%, #ea580c)"
+                onInteractionStart={pushUndoSnapshot}
+                onChange={(v) =>
+                  updateColor((c) => {
+                    c.lens = {
+                      ...createDefaultLens(),
+                      ...(c.lens ?? {}),
+                      distortion: v,
+                    };
+                  })
+                }
+              />
+              <StudioSlider
+                label="Viền màu (Chromatic Aberration)"
+                value={color.lens?.chromaticAberration ?? 0}
+                min={-1}
+                max={1}
+                step={0.01}
+                trackGradient="linear-gradient(to right, #06b6d4, #67e8f9 25%, #e4e4e7 50%, #f472b6 75%, #e11d48)"
+                onInteractionStart={pushUndoSnapshot}
+                onChange={(v) =>
+                  updateColor((c) => {
+                    c.lens = {
+                      ...createDefaultLens(),
+                      ...(c.lens ?? {}),
+                      chromaticAberration: v,
+                    };
+                  })
+                }
+              />
+              <StudioSlider
+                label="Vignette (Tối / sáng góc)"
+                value={color.lens?.vignette ?? 0}
+                min={-1}
+                max={1}
+                step={0.01}
+                trackGradient="linear-gradient(to right, #09090b, #3f3f46 35%, #a1a1aa 65%, #f4f4f5)"
+                onInteractionStart={pushUndoSnapshot}
+                onChange={(v) =>
+                  updateColor((c) => {
+                    c.lens = {
+                      ...createDefaultLens(),
+                      ...(c.lens ?? {}),
+                      vignette: v,
+                    };
                   })
                 }
               />
@@ -352,11 +592,12 @@ export function Inspector({
               </div>
               <div className="space-y-2 pt-0.5">
                 <StudioSlider
-                  label={`${HSL_BANDS.find((b) => b.key === activeHslBand)?.label} — Hue`}
+                  label={`${activeHslBandObj.label} — Hue`}
                   value={color.hsl[activeHslBand].hue}
                   min={-1}
                   max={1}
                   step={0.01}
+                  trackGradient={hslGradients.hue}
                   onInteractionStart={pushUndoSnapshot}
                   onChange={(v) =>
                     updateColor((c) => {
@@ -370,6 +611,7 @@ export function Inspector({
                   min={-1}
                   max={1}
                   step={0.01}
+                  trackGradient={hslGradients.sat}
                   onInteractionStart={pushUndoSnapshot}
                   onChange={(v) =>
                     updateColor((c) => {
@@ -383,6 +625,7 @@ export function Inspector({
                   min={-1}
                   max={1}
                   step={0.01}
+                  trackGradient={hslGradients.lum}
                   onInteractionStart={pushUndoSnapshot}
                   onChange={(v) =>
                     updateColor((c) => {
@@ -392,6 +635,184 @@ export function Inspector({
                 />
               </div>
             </section>
+
+            {/* Color Grading (3-Way) */}
+            {(() => {
+              const cg = cloneColorGrading(color.colorGrading);
+              const wheel = cg[activeCgZone];
+              const zones: { key: "shadows" | "midtones" | "highlights"; label: string }[] = [
+                { key: "shadows", label: "Shadows" },
+                { key: "midtones", label: "Midtones" },
+                { key: "highlights", label: "Highlights" },
+              ];
+              const wheelSatGrad = `linear-gradient(to right, #71717a, hsl(${Math.round(
+                wheel.hue
+              )}, 90%, 55%))`;
+              return (
+                <section className="space-y-2 rounded-lg border border-studio-border bg-studio-elevated/50 p-2.5">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[11px] font-semibold">Color Grading (3-Way)</span>
+                    <button
+                      type="button"
+                      onClick={() => resetColorGroup("colorGrading")}
+                      className="text-[10px] text-studio-muted hover:text-white"
+                    >
+                      Reset
+                    </button>
+                  </div>
+
+                  {/* Zone Switcher */}
+                  <div className="grid grid-cols-3 gap-1">
+                    {zones.map((z) => {
+                      const zVal = cg[z.key];
+                      const active = activeCgZone === z.key;
+                      const modified = zVal.sat > 0.005 || Math.abs(zVal.lum) > 0.005;
+                      return (
+                        <button
+                          key={z.key}
+                          type="button"
+                          onClick={() => setActiveCgZone(z.key)}
+                          className={`relative flex items-center justify-center gap-1 rounded border py-1 text-[10px] font-medium transition ${
+                            active
+                              ? "border-studio-accent bg-studio-accent/20 text-white"
+                              : "border-studio-border bg-studio-panel text-studio-muted hover:text-white"
+                          }`}
+                        >
+                          {modified && (
+                            <span
+                              className="h-1.5 w-1.5 rounded-full ring-1 ring-white/50"
+                              style={{
+                                backgroundColor:
+                                  zVal.sat > 0.01
+                                    ? `hsl(${Math.round(zVal.hue)}, 90%, 58%)`
+                                    : "#7dd3fc",
+                              }}
+                            />
+                          )}
+                          {z.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {/* Interactive Color Wheel */}
+                  <ColorWheel
+                    hue={wheel.hue}
+                    sat={wheel.sat}
+                    size={146}
+                    onInteractionStart={pushUndoSnapshot}
+                    onChange={(hue, sat) =>
+                      updateColor((c) => {
+                        const next = cloneColorGrading(c.colorGrading);
+                        next[activeCgZone] = { ...next[activeCgZone], hue, sat };
+                        c.colorGrading = next;
+                      })
+                    }
+                    onReset={() =>
+                      updateColor((c) => {
+                        const next = cloneColorGrading(c.colorGrading);
+                        next[activeCgZone] = { ...next[activeCgZone], hue: 0, sat: 0 };
+                        c.colorGrading = next;
+                      })
+                    }
+                  />
+
+                  {/* Active zone Hue / Sat / Lum sliders */}
+                  <div className="space-y-2 pt-0.5">
+                    <StudioSlider
+                      label="Hue"
+                      value={wheel.hue}
+                      min={0}
+                      max={360}
+                      step={1}
+                      defaultValue={0}
+                      format={(v) => `${Math.round(v)}°`}
+                      trackGradient="linear-gradient(to right, #ef4444, #f59e0b, #eab308, #22c55e, #06b6d4, #3b82f6, #a855f7, #ec4899, #ef4444)"
+                      onInteractionStart={pushUndoSnapshot}
+                      onChange={(v) =>
+                        updateColor((c) => {
+                          const next = cloneColorGrading(c.colorGrading);
+                          next[activeCgZone] = { ...next[activeCgZone], hue: v };
+                          c.colorGrading = next;
+                        })
+                      }
+                    />
+                    <StudioSlider
+                      label="Saturation"
+                      value={wheel.sat}
+                      min={0}
+                      max={1}
+                      step={0.01}
+                      defaultValue={0}
+                      trackGradient={wheelSatGrad}
+                      onInteractionStart={pushUndoSnapshot}
+                      onChange={(v) =>
+                        updateColor((c) => {
+                          const next = cloneColorGrading(c.colorGrading);
+                          next[activeCgZone] = { ...next[activeCgZone], sat: v };
+                          c.colorGrading = next;
+                        })
+                      }
+                    />
+                    <StudioSlider
+                      label="Luminance"
+                      value={wheel.lum}
+                      min={-1}
+                      max={1}
+                      step={0.01}
+                      defaultValue={0}
+                      trackGradient="linear-gradient(to right, #09090b, #71717a 50%, #f4f4f5)"
+                      onInteractionStart={pushUndoSnapshot}
+                      onChange={(v) =>
+                        updateColor((c) => {
+                          const next = cloneColorGrading(c.colorGrading);
+                          next[activeCgZone] = { ...next[activeCgZone], lum: v };
+                          c.colorGrading = next;
+                        })
+                      }
+                    />
+                  </div>
+
+                  {/* Global Blending & Balance */}
+                  <div className="space-y-2 border-t border-studio-border/60 pt-2">
+                    <StudioSlider
+                      label="Blending"
+                      value={cg.blending}
+                      min={0}
+                      max={1}
+                      step={0.01}
+                      defaultValue={0.5}
+                      trackGradient="linear-gradient(to right, #3f3f46, #94a3b8 55%, #e4e4e7)"
+                      onInteractionStart={pushUndoSnapshot}
+                      onChange={(v) =>
+                        updateColor((c) => {
+                          const next = cloneColorGrading(c.colorGrading);
+                          next.blending = v;
+                          c.colorGrading = next;
+                        })
+                      }
+                    />
+                    <StudioSlider
+                      label="Balance"
+                      value={cg.balance}
+                      min={-1}
+                      max={1}
+                      step={0.01}
+                      defaultValue={0}
+                      trackGradient="linear-gradient(to right, #1e293b, #64748b 50%, #fef3c7)"
+                      onInteractionStart={pushUndoSnapshot}
+                      onChange={(v) =>
+                        updateColor((c) => {
+                          const next = cloneColorGrading(c.colorGrading);
+                          next.balance = v;
+                          c.colorGrading = next;
+                        })
+                      }
+                    />
+                  </div>
+                </section>
+              );
+            })()}
 
             {/* Curves */}
             <section className="space-y-2 rounded-lg border border-studio-border bg-studio-elevated/50 p-2.5">
@@ -479,6 +900,7 @@ export function Inspector({
                 min={0}
                 max={1}
                 step={0.01}
+                trackGradient="linear-gradient(to right, #3f3f46, #38bdf8 55%, #818cf8)"
                 onInteractionStart={pushUndoSnapshot}
                 onChange={(v) =>
                   updateColor((c) => {
@@ -487,6 +909,269 @@ export function Inspector({
                   })
                 }
               />
+            </section>
+
+            {/* Effects (Hiệu ứng: Film Grain, Orton Glow, Fade) */}
+            <section className="space-y-2 rounded-lg border border-studio-border bg-studio-elevated/50 p-2.5">
+              <div className="flex items-center justify-between">
+                <span className="text-[11px] font-semibold">Effects (Hiệu ứng)</span>
+                <button
+                  type="button"
+                  onClick={() => resetColorGroup("effects")}
+                  className="text-[10px] text-studio-muted hover:text-white"
+                >
+                  Reset
+                </button>
+              </div>
+              <StudioSlider
+                label="Grain Amount (Hạt film)"
+                value={color.effects?.grainAmount ?? 0}
+                min={0}
+                max={1}
+                step={0.01}
+                defaultValue={0}
+                trackGradient="linear-gradient(to right, #27272a, #71717a 55%, #e4e4e7)"
+                onInteractionStart={pushUndoSnapshot}
+                onChange={(v) =>
+                  updateColor((c) => {
+                    c.effects = {
+                      ...createDefaultEffects(),
+                      ...(c.effects ?? {}),
+                      grainAmount: v,
+                    };
+                  })
+                }
+              />
+              <StudioSlider
+                label="Grain Size (Kích thước hạt)"
+                value={color.effects?.grainSize ?? 0.35}
+                min={0}
+                max={1}
+                step={0.01}
+                defaultValue={0.35}
+                trackGradient="linear-gradient(to right, #3f3f46, #a1a1aa 60%, #f4f4f5)"
+                onInteractionStart={pushUndoSnapshot}
+                onChange={(v) =>
+                  updateColor((c) => {
+                    c.effects = {
+                      ...createDefaultEffects(),
+                      ...(c.effects ?? {}),
+                      grainSize: v,
+                    };
+                  })
+                }
+              />
+              <StudioSlider
+                label="Grain Roughness (Độ thô hạt)"
+                value={color.effects?.grainRoughness ?? 0.5}
+                min={0}
+                max={1}
+                step={0.01}
+                defaultValue={0.5}
+                trackGradient="linear-gradient(to right, #3f3f46, #94a3b8 55%, #e2e8f0)"
+                onInteractionStart={pushUndoSnapshot}
+                onChange={(v) =>
+                  updateColor((c) => {
+                    c.effects = {
+                      ...createDefaultEffects(),
+                      ...(c.effects ?? {}),
+                      grainRoughness: v,
+                    };
+                  })
+                }
+              />
+              <div className="space-y-2 border-t border-studio-border/60 pt-2">
+                <StudioSlider
+                  label="Orton Glow (Ánh sương)"
+                  value={color.effects?.glow ?? 0}
+                  min={0}
+                  max={1}
+                  step={0.01}
+                  defaultValue={0}
+                  trackGradient="linear-gradient(to right, #3f3f46, #fde68a 60%, #fffbeb)"
+                  onInteractionStart={pushUndoSnapshot}
+                  onChange={(v) =>
+                    updateColor((c) => {
+                      c.effects = {
+                        ...createDefaultEffects(),
+                        ...(c.effects ?? {}),
+                        glow: v,
+                      };
+                    })
+                  }
+                />
+                <StudioSlider
+                  label="Fade (Mờ film / Lift Blacks)"
+                  value={color.effects?.fade ?? 0}
+                  min={0}
+                  max={1}
+                  step={0.01}
+                  defaultValue={0}
+                  trackGradient="linear-gradient(to right, #09090b, #52525b 50%, #a1a1aa)"
+                  onInteractionStart={pushUndoSnapshot}
+                  onChange={(v) =>
+                    updateColor((c) => {
+                      c.effects = {
+                        ...createDefaultEffects(),
+                        ...(c.effects ?? {}),
+                        fade: v,
+                      };
+                    })
+                  }
+                />
+              </div>
+            </section>
+
+            {/* Calibration (Cân chỉnh kênh RGB Primary) */}
+            <section className="space-y-2 rounded-lg border border-studio-border bg-studio-elevated/50 p-2.5">
+              <div className="flex items-center justify-between">
+                <span className="text-[11px] font-semibold">Calibration (Cân chỉnh RGB)</span>
+                <button
+                  type="button"
+                  onClick={() => resetColorGroup("calibration")}
+                  className="text-[10px] text-studio-muted hover:text-white"
+                >
+                  Reset
+                </button>
+              </div>
+              <StudioSlider
+                label="Shadows Tint"
+                value={color.calibration?.shadowTint ?? 0}
+                min={-1}
+                max={1}
+                step={0.01}
+                trackGradient="linear-gradient(to right, #10b981, #d4d4d8 50%, #e879f9)"
+                onInteractionStart={pushUndoSnapshot}
+                onChange={(v) =>
+                  updateColor((c) => {
+                    c.calibration = {
+                      ...createDefaultCalibration(),
+                      ...(c.calibration ?? {}),
+                      shadowTint: v,
+                    };
+                  })
+                }
+              />
+
+              <div className="space-y-1.5 border-t border-studio-border/60 pt-2">
+                <div className="text-[10px] font-medium text-red-300">Red Primary</div>
+                <StudioSlider
+                  label="Hue"
+                  value={color.calibration?.redHue ?? 0}
+                  min={-1}
+                  max={1}
+                  step={0.01}
+                  trackGradient="linear-gradient(to right, #ec4899, #ef4444 50%, #f97316)"
+                  onInteractionStart={pushUndoSnapshot}
+                  onChange={(v) =>
+                    updateColor((c) => {
+                      c.calibration = {
+                        ...createDefaultCalibration(),
+                        ...(c.calibration ?? {}),
+                        redHue: v,
+                      };
+                    })
+                  }
+                />
+                <StudioSlider
+                  label="Saturation"
+                  value={color.calibration?.redSat ?? 0}
+                  min={-1}
+                  max={1}
+                  step={0.01}
+                  trackGradient="linear-gradient(to right, #52525b, #ef4444)"
+                  onInteractionStart={pushUndoSnapshot}
+                  onChange={(v) =>
+                    updateColor((c) => {
+                      c.calibration = {
+                        ...createDefaultCalibration(),
+                        ...(c.calibration ?? {}),
+                        redSat: v,
+                      };
+                    })
+                  }
+                />
+              </div>
+
+              <div className="space-y-1.5 border-t border-studio-border/60 pt-2">
+                <div className="text-[10px] font-medium text-emerald-300">Green Primary</div>
+                <StudioSlider
+                  label="Hue"
+                  value={color.calibration?.greenHue ?? 0}
+                  min={-1}
+                  max={1}
+                  step={0.01}
+                  trackGradient="linear-gradient(to right, #eab308, #22c55e 50%, #06b6d4)"
+                  onInteractionStart={pushUndoSnapshot}
+                  onChange={(v) =>
+                    updateColor((c) => {
+                      c.calibration = {
+                        ...createDefaultCalibration(),
+                        ...(c.calibration ?? {}),
+                        greenHue: v,
+                      };
+                    })
+                  }
+                />
+                <StudioSlider
+                  label="Saturation"
+                  value={color.calibration?.greenSat ?? 0}
+                  min={-1}
+                  max={1}
+                  step={0.01}
+                  trackGradient="linear-gradient(to right, #52525b, #22c55e)"
+                  onInteractionStart={pushUndoSnapshot}
+                  onChange={(v) =>
+                    updateColor((c) => {
+                      c.calibration = {
+                        ...createDefaultCalibration(),
+                        ...(c.calibration ?? {}),
+                        greenSat: v,
+                      };
+                    })
+                  }
+                />
+              </div>
+
+              <div className="space-y-1.5 border-t border-studio-border/60 pt-2">
+                <div className="text-[10px] font-medium text-sky-300">Blue Primary</div>
+                <StudioSlider
+                  label="Hue"
+                  value={color.calibration?.blueHue ?? 0}
+                  min={-1}
+                  max={1}
+                  step={0.01}
+                  trackGradient="linear-gradient(to right, #06b6d4, #3b82f6 50%, #a855f7)"
+                  onInteractionStart={pushUndoSnapshot}
+                  onChange={(v) =>
+                    updateColor((c) => {
+                      c.calibration = {
+                        ...createDefaultCalibration(),
+                        ...(c.calibration ?? {}),
+                        blueHue: v,
+                      };
+                    })
+                  }
+                />
+                <StudioSlider
+                  label="Saturation"
+                  value={color.calibration?.blueSat ?? 0}
+                  min={-1}
+                  max={1}
+                  step={0.01}
+                  trackGradient="linear-gradient(to right, #52525b, #3b82f6)"
+                  onInteractionStart={pushUndoSnapshot}
+                  onChange={(v) =>
+                    updateColor((c) => {
+                      c.calibration = {
+                        ...createDefaultCalibration(),
+                        ...(c.calibration ?? {}),
+                        blueSat: v,
+                      };
+                    })
+                  }
+                />
+              </div>
             </section>
           </>
         ) : activeTab === "reshape" && reshape && activeReshapeValues ? (

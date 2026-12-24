@@ -14,7 +14,19 @@ use std::path::PathBuf;
 pub struct SyncColorGroups {
     pub white_balance: bool,
     pub basic: bool,
+    #[serde(default)]
+    pub presence: bool,
+    #[serde(default)]
+    pub detail: bool,
+    #[serde(default)]
+    pub lens: bool,
     pub hsl: bool,
+    #[serde(default)]
+    pub color_grading: bool,
+    #[serde(default)]
+    pub effects: bool,
+    #[serde(default)]
+    pub calibration: bool,
     pub curves: bool,
     pub lut: bool,
 }
@@ -131,8 +143,26 @@ pub async fn batch_sync_color(
             if groups.basic {
                 state.color.basic = source_color.basic.clone();
             }
+            if groups.presence {
+                state.color.presence = source_color.presence.clone();
+            }
+            if groups.detail {
+                state.color.detail = source_color.detail.clone();
+            }
+            if groups.lens {
+                state.color.lens = source_color.lens.clone();
+            }
             if groups.hsl {
                 state.color.hsl = source_color.hsl.clone();
+            }
+            if groups.color_grading {
+                state.color.color_grading = source_color.color_grading.clone();
+            }
+            if groups.effects {
+                state.color.effects = source_color.effects.clone();
+            }
+            if groups.calibration {
+                state.color.calibration = source_color.calibration.clone();
             }
             if groups.curves {
                 state.color.curves = source_color.curves.clone();

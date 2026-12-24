@@ -24,6 +24,56 @@ export interface HslBand {
   lum: number;
 }
 
+export interface ColorPresenceState {
+  vibrance: number;
+  saturation: number;
+  dehaze: number;
+}
+
+export interface DetailState {
+  sharpen: number;
+  clarity: number;
+  noiseReduction: number;
+}
+
+export interface LensState {
+  distortion: number;
+  chromaticAberration: number;
+  vignette: number;
+}
+
+export interface ColorWheelValue {
+  hue: number; // 0..360 degrees
+  sat: number; // 0..1
+  lum: number; // -1..1
+}
+
+export interface ColorGradingState {
+  shadows: ColorWheelValue;
+  midtones: ColorWheelValue;
+  highlights: ColorWheelValue;
+  blending: number; // 0..1
+  balance: number;  // -1..1
+}
+
+export interface EffectsState {
+  grainAmount: number;    // 0..1
+  grainSize: number;      // 0..1
+  grainRoughness: number; // 0..1
+  glow: number;           // 0..1 (Orton soft glow)
+  fade: number;           // 0..1 (lift blacks matte film look)
+}
+
+export interface CalibrationState {
+  shadowTint: number; // -1..1 (green <-> magenta)
+  redHue: number;     // -1..1
+  redSat: number;     // -1..1
+  greenHue: number;   // -1..1
+  greenSat: number;   // -1..1
+  blueHue: number;    // -1..1
+  blueSat: number;    // -1..1
+}
+
 export interface ColorState {
   enabled: boolean;
   whiteBalance: {
@@ -36,6 +86,12 @@ export interface ColorState {
     highlights: number;
     shadows: number;
   };
+  presence?: ColorPresenceState;
+  detail?: DetailState;
+  lens?: LensState;
+  colorGrading?: ColorGradingState;
+  effects?: EffectsState;
+  calibration?: CalibrationState;
   hsl: {
     red: HslBand;
     orange: HslBand;

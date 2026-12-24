@@ -20,7 +20,13 @@ export function BatchSyncModal({
   const [groups, setGroups] = useState<SyncColorGroups>({
     whiteBalance: true,
     basic: true,
+    presence: true,
+    detail: true,
+    lens: false,
     hsl: true,
+    colorGrading: true,
+    effects: false,
+    calibration: false,
     curves: true,
     lut: true,
   });
@@ -34,7 +40,13 @@ export function BatchSyncModal({
   const options: { key: keyof SyncColorGroups; label: string; desc: string }[] = [
     { key: "whiteBalance", label: "White Balance", desc: "Temperature & Tint" },
     { key: "basic", label: "Basic Color", desc: "Exposure, Contrast, Highlights, Shadows" },
+    { key: "presence", label: "Màu sắc & Độ trong", desc: "Vibrance, Saturation, Dehaze" },
+    { key: "detail", label: "Chi tiết (Detail)", desc: "Clarity, Sharpen, Khử nhiễu" },
+    { key: "lens", label: "Ống kính (Lens)", desc: "Độ méo len, Viền màu (CA), Vignette" },
     { key: "hsl", label: "HSL (8 dải màu)", desc: "Hue, Saturation, Luminance" },
+    { key: "colorGrading", label: "Color Grading (3-Way)", desc: "Shadows, Midtones, Highlights, Blending, Balance" },
+    { key: "effects", label: "Effects (Hiệu ứng)", desc: "Film Grain, Orton Glow, Fade" },
+    { key: "calibration", label: "Calibration (RGB)", desc: "Shadows Tint & Red/Green/Blue Primary" },
     { key: "curves", label: "Curves", desc: "Master RGB & R/G/B" },
     { key: "lut", label: "3D LUT (.cube)", desc: "Đường dẫn file & cường độ LUT" },
   ];

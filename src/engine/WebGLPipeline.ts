@@ -19,6 +19,21 @@ export interface RenderParams {
   selectedFaceId: number | null;
 }
 
+export interface HistogramData {
+  red: Uint32Array;
+  green: Uint32Array;
+  blue: Uint32Array;
+  luma: Uint32Array;
+  maxRgb: number;
+  maxLuma: number;
+  totalPixels: number;
+  shadowClipPct: number;
+  highlightClipPct: number;
+  meanLuma: number;
+}
+
+const HIST_SIZE = 160;
+
 export class WebGLPipeline {
   private gl: WebGL2RenderingContext;
   private program: WebGLProgram;
@@ -26,6 +41,9 @@ export class WebGLPipeline {
   private texture: WebGLTexture | null = null;
   private curveTexture: WebGLTexture;
   private lut3dTexture: WebGLTexture;
+  private histFbo: WebGLFramebuffer | null = null;
+  private histTexture: WebGLTexture | null = null;
+  private histBuffer = new Uint8Array(HIST_SIZE * HIST_SIZE * 4);
   private lutSize = 2;
   private lutDomainMin: [number, number, number] = [0, 0, 0];
   private lutDomainMax: [number, number, number] = [1, 1, 1];
@@ -58,6 +76,33 @@ export class WebGLPipeline {
   private uLutSize: WebGLUniformLocation | null;
   private uLutDomainMin: WebGLUniformLocation | null;
   private uLutDomainMax: WebGLUniformLocation | null;
+
+  private uVibrance: WebGLUniformLocation | null;
+  private uSaturation: WebGLUniformLocation | null;
+  private uDehaze: WebGLUniformLocation | null;
+  private uSharpen: WebGLUniformLocation | null;
+  private uClarity: WebGLUniformLocation | null;
+  private uNoiseReduction: WebGLUniformLocation | null;
+  private uLensDistortion: WebGLUniformLocation | null;
+  private uChromaticAberration: WebGLUniformLocation | null;
+  private uVignette: WebGLUniformLocation | null;
+
+  private uCgShadows: WebGLUniformLocation | null;
+  private uCgMidtones: WebGLUniformLocation | null;
+  private uCgHighlights: WebGLUniformLocation | null;
+  private uCgBlending: WebGLUniformLocation | null;
+  private uCgBalance: WebGLUniformLocation | null;
+
+  private uFxGrainAmount: WebGLUniformLocation | null;
+  private uFxGrainSize: WebGLUniformLocation | null;
+  private uFxGrainRoughness: WebGLUniformLocation | null;
+  private uFxGlow: WebGLUniformLocation | null;
+  private uFxFade: WebGLUniformLocation | null;
+
+  private uCalShadowTint: WebGLUniformLocation | null;
+  private uCalRed: WebGLUniformLocation | null;
+  private uCalGreen: WebGLUniformLocation | null;
+  private uCalBlue: WebGLUniformLocation | null;
 
   private uReshapeEnabled: WebGLUniformLocation | null;
   private uImageAspect: WebGLUniformLocation | null;
@@ -155,6 +200,33 @@ export class WebGLPipeline {
     this.uLutSize = gl.getUniformLocation(this.program, "u_lutSize");
     this.uLutDomainMin = gl.getUniformLocation(this.program, "u_lutDomainMin");
     this.uLutDomainMax = gl.getUniformLocation(this.program, "u_lutDomainMax");
+
+    this.uVibrance = gl.getUniformLocation(this.program, "u_vibrance");
+    this.uSaturation = gl.getUniformLocation(this.program, "u_saturation");
+    this.uDehaze = gl.getUniformLocation(this.program, "u_dehaze");
+    this.uSharpen = gl.getUniformLocation(this.program, "u_sharpen");
+    this.uClarity = gl.getUniformLocation(this.program, "u_clarity");
+    this.uNoiseReduction = gl.getUniformLocation(this.program, "u_noiseReduction");
+    this.uLensDistortion = gl.getUniformLocation(this.program, "u_lensDistortion");
+    this.uChromaticAberration = gl.getUniformLocation(this.program, "u_chromaticAberration");
+    this.uVignette = gl.getUniformLocation(this.program, "u_vignette");
+
+    this.uCgShadows = gl.getUniformLocation(this.program, "u_cgShadows");
+    this.uCgMidtones = gl.getUniformLocation(this.program, "u_cgMidtones");
+    this.uCgHighlights = gl.getUniformLocation(this.program, "u_cgHighlights");
+    this.uCgBlending = gl.getUniformLocation(this.program, "u_cgBlending");
+    this.uCgBalance = gl.getUniformLocation(this.program, "u_cgBalance");
+
+    this.uFxGrainAmount = gl.getUniformLocation(this.program, "u_fxGrainAmount");
+    this.uFxGrainSize = gl.getUniformLocation(this.program, "u_fxGrainSize");
+    this.uFxGrainRoughness = gl.getUniformLocation(this.program, "u_fxGrainRoughness");
+    this.uFxGlow = gl.getUniformLocation(this.program, "u_fxGlow");
+    this.uFxFade = gl.getUniformLocation(this.program, "u_fxFade");
+
+    this.uCalShadowTint = gl.getUniformLocation(this.program, "u_calShadowTint");
+    this.uCalRed = gl.getUniformLocation(this.program, "u_calRed");
+    this.uCalGreen = gl.getUniformLocation(this.program, "u_calGreen");
+    this.uCalBlue = gl.getUniformLocation(this.program, "u_calBlue");
 
     this.uReshapeEnabled = gl.getUniformLocation(this.program, "u_reshapeEnabled");
     this.uImageAspect = gl.getUniformLocation(this.program, "u_imageAspect");
@@ -280,33 +352,65 @@ export class WebGLPipeline {
     return false;
   }
 
-  public render(params: RenderParams): void {
-    this.resize();
+  private ensureHistogramFbo(): boolean {
+    if (this.histFbo && this.histTexture) return true;
     const gl = this.gl;
-    const vw = this.canvas.width;
-    const vh = this.canvas.height;
-
-    gl.viewport(0, 0, vw, vh);
-    gl.clear(gl.COLOR_BUFFER_BIT);
-
-    if (!this.hasTexture || !this.texture) return;
-
-    const imgAspect = this.imageWidth / Math.max(this.imageHeight, 1);
-    const vpAspect = vw / Math.max(vh, 1);
-    let fitX = 1.0;
-    let fitY = 1.0;
-    if (imgAspect > vpAspect) {
-      fitY = vpAspect / imgAspect;
-    } else {
-      fitX = imgAspect / vpAspect;
+    const tex = gl.createTexture();
+    const fbo = gl.createFramebuffer();
+    if (!tex || !fbo) {
+      if (tex) gl.deleteTexture(tex);
+      if (fbo) gl.deleteFramebuffer(fbo);
+      return false;
     }
-    const pad = 0.94;
-    const scaleX = fitX * pad * params.zoom;
-    const scaleY = fitY * pad * params.zoom;
+    gl.bindTexture(gl.TEXTURE_2D, tex);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texImage2D(
+      gl.TEXTURE_2D,
+      0,
+      gl.RGBA,
+      HIST_SIZE,
+      HIST_SIZE,
+      0,
+      gl.RGBA,
+      gl.UNSIGNED_BYTE,
+      null
+    );
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+    gl.framebufferTexture2D(
+      gl.FRAMEBUFFER,
+      gl.COLOR_ATTACHMENT0,
+      gl.TEXTURE_2D,
+      tex,
+      0
+    );
+    const complete = gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.bindTexture(gl.TEXTURE_2D, null);
+    if (!complete) {
+      gl.deleteTexture(tex);
+      gl.deleteFramebuffer(fbo);
+      return false;
+    }
+    this.histTexture = tex;
+    this.histFbo = fbo;
+    return true;
+  }
 
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    const panNdcX = (params.panX * dpr * 2) / Math.max(vw, 1);
-    const panNdcY = (-params.panY * dpr * 2) / Math.max(vh, 1);
+  private bindRenderUniforms(
+    params: RenderParams,
+    scaleX: number,
+    scaleY: number,
+    panNdcX: number,
+    panNdcY: number,
+    vw: number,
+    vh: number,
+    compareMode: number,
+    imgAspect: number
+  ): void {
+    const gl = this.gl;
 
     gl.useProgram(this.program);
     gl.bindVertexArray(this.vao);
@@ -334,7 +438,7 @@ export class WebGLPipeline {
     gl.uniform2f(this.uPan, panNdcX, panNdcY);
     gl.uniform2f(this.uViewportSize, vw, vh);
     gl.uniform1f(this.uSplitX, params.splitPosition);
-    gl.uniform1i(this.uCompareMode, params.compareMode === "split" ? 1 : 0);
+    gl.uniform1i(this.uCompareMode, compareMode);
     gl.uniform1i(this.uShowOriginal, params.showOriginal ? 1 : 0);
 
     // Stage 0: Reshape inverse warp uniforms
@@ -377,18 +481,208 @@ export class WebGLPipeline {
       gl.uniform1f(this.uLutSize, this.lutSize);
       gl.uniform3f(this.uLutDomainMin, this.lutDomainMin[0], this.lutDomainMin[1], this.lutDomainMin[2]);
       gl.uniform3f(this.uLutDomainMax, this.lutDomainMax[0], this.lutDomainMax[1], this.lutDomainMax[2]);
+
+      const presence = c.presence;
+      gl.uniform1f(this.uVibrance, presence?.vibrance ?? 0);
+      gl.uniform1f(this.uSaturation, presence?.saturation ?? 0);
+      gl.uniform1f(this.uDehaze, presence?.dehaze ?? 0);
+
+      const detail = c.detail;
+      gl.uniform1f(this.uSharpen, detail?.sharpen ?? 0);
+      gl.uniform1f(this.uClarity, detail?.clarity ?? 0);
+      gl.uniform1f(this.uNoiseReduction, detail?.noiseReduction ?? 0);
+
+      const lens = c.lens;
+      gl.uniform1f(this.uLensDistortion, lens?.distortion ?? 0);
+      gl.uniform1f(this.uChromaticAberration, lens?.chromaticAberration ?? 0);
+      gl.uniform1f(this.uVignette, lens?.vignette ?? 0);
+
+      const cg = c.colorGrading;
+      gl.uniform3f(
+        this.uCgShadows,
+        cg?.shadows?.hue ?? 0,
+        cg?.shadows?.sat ?? 0,
+        cg?.shadows?.lum ?? 0
+      );
+      gl.uniform3f(
+        this.uCgMidtones,
+        cg?.midtones?.hue ?? 0,
+        cg?.midtones?.sat ?? 0,
+        cg?.midtones?.lum ?? 0
+      );
+      gl.uniform3f(
+        this.uCgHighlights,
+        cg?.highlights?.hue ?? 0,
+        cg?.highlights?.sat ?? 0,
+        cg?.highlights?.lum ?? 0
+      );
+      gl.uniform1f(this.uCgBlending, cg?.blending ?? 0.5);
+      gl.uniform1f(this.uCgBalance, cg?.balance ?? 0);
+
+      const fx = c.effects;
+      gl.uniform1f(this.uFxGrainAmount, fx?.grainAmount ?? 0);
+      gl.uniform1f(this.uFxGrainSize, fx?.grainSize ?? 0.35);
+      gl.uniform1f(this.uFxGrainRoughness, fx?.grainRoughness ?? 0.5);
+      gl.uniform1f(this.uFxGlow, fx?.glow ?? 0);
+      gl.uniform1f(this.uFxFade, fx?.fade ?? 0);
+
+      const cal = c.calibration;
+      gl.uniform1f(this.uCalShadowTint, cal?.shadowTint ?? 0);
+      gl.uniform2f(this.uCalRed, cal?.redHue ?? 0, cal?.redSat ?? 0);
+      gl.uniform2f(this.uCalGreen, cal?.greenHue ?? 0, cal?.greenSat ?? 0);
+      gl.uniform2f(this.uCalBlue, cal?.blueHue ?? 0, cal?.blueSat ?? 0);
     } else {
       gl.uniform1i(this.uColorEnabled, 0);
       gl.uniform1i(this.uLutEnabled, 0);
+      gl.uniform1f(this.uVibrance, 0);
+      gl.uniform1f(this.uSaturation, 0);
+      gl.uniform1f(this.uDehaze, 0);
+      gl.uniform1f(this.uSharpen, 0);
+      gl.uniform1f(this.uClarity, 0);
+      gl.uniform1f(this.uNoiseReduction, 0);
+      gl.uniform1f(this.uLensDistortion, 0);
+      gl.uniform1f(this.uChromaticAberration, 0);
+      gl.uniform1f(this.uVignette, 0);
+      gl.uniform3f(this.uCgShadows, 0, 0, 0);
+      gl.uniform3f(this.uCgMidtones, 0, 0, 0);
+      gl.uniform3f(this.uCgHighlights, 0, 0, 0);
+      gl.uniform1f(this.uCgBlending, 0.5);
+      gl.uniform1f(this.uCgBalance, 0);
+      gl.uniform1f(this.uFxGrainAmount, 0);
+      gl.uniform1f(this.uFxGrainSize, 0.35);
+      gl.uniform1f(this.uFxGrainRoughness, 0.5);
+      gl.uniform1f(this.uFxGlow, 0);
+      gl.uniform1f(this.uFxFade, 0);
+      gl.uniform1f(this.uCalShadowTint, 0);
+      gl.uniform2f(this.uCalRed, 0, 0);
+      gl.uniform2f(this.uCalGreen, 0, 0);
+      gl.uniform2f(this.uCalBlue, 0, 0);
     }
+  }
+
+  public render(params: RenderParams): void {
+    this.resize();
+    const gl = this.gl;
+    const vw = this.canvas.width;
+    const vh = this.canvas.height;
+
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.viewport(0, 0, vw, vh);
+    gl.clear(gl.COLOR_BUFFER_BIT);
+
+    if (!this.hasTexture || !this.texture) return;
+
+    const imgAspect = this.imageWidth / Math.max(this.imageHeight, 1);
+    const vpAspect = vw / Math.max(vh, 1);
+    let fitX = 1.0;
+    let fitY = 1.0;
+    if (imgAspect > vpAspect) {
+      fitY = vpAspect / imgAspect;
+    } else {
+      fitX = imgAspect / vpAspect;
+    }
+    const pad = 0.94;
+    const scaleX = fitX * pad * params.zoom;
+    const scaleY = fitY * pad * params.zoom;
+
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const panNdcX = (params.panX * dpr * 2) / Math.max(vw, 1);
+    const panNdcY = (-params.panY * dpr * 2) / Math.max(vh, 1);
+
+    this.bindRenderUniforms(
+      params,
+      scaleX,
+      scaleY,
+      panNdcX,
+      panNdcY,
+      vw,
+      vh,
+      params.compareMode === "split" ? 1 : 0,
+      imgAspect
+    );
 
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     gl.bindVertexArray(null);
   }
 
+  /**
+   * Computes a real-time 256-bin RGB + Rec.709 luminance histogram across the
+   * full image (ignoring viewport zoom/pan/split crop) via a compact 160x160 FBO pass.
+   */
+  public computeHistogram(params: RenderParams): HistogramData | null {
+    if (!this.hasTexture || !this.texture || !this.ensureHistogramFbo() || !this.histFbo) {
+      return null;
+    }
+    const gl = this.gl;
+    const imgAspect = this.imageWidth / Math.max(this.imageHeight, 1);
+
+    gl.bindFramebuffer(gl.FRAMEBUFFER, this.histFbo);
+    gl.viewport(0, 0, HIST_SIZE, HIST_SIZE);
+    this.bindRenderUniforms(params, 1.0, 1.0, 0.0, 0.0, HIST_SIZE, HIST_SIZE, 0, imgAspect);
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    gl.readPixels(0, 0, HIST_SIZE, HIST_SIZE, gl.RGBA, gl.UNSIGNED_BYTE, this.histBuffer);
+    gl.bindVertexArray(null);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+
+    const red = new Uint32Array(256);
+    const green = new Uint32Array(256);
+    const blue = new Uint32Array(256);
+    const luma = new Uint32Array(256);
+    const totalPixels = HIST_SIZE * HIST_SIZE;
+    let shadowClip = 0;
+    let highlightClip = 0;
+    let lumaSum = 0;
+    const buf = this.histBuffer;
+
+    for (let i = 0; i < buf.length; i += 4) {
+      const r = buf[i];
+      const g = buf[i + 1];
+      const b = buf[i + 2];
+      const l = Math.min(255, Math.round(0.2126 * r + 0.7152 * g + 0.0722 * b));
+      red[r]++;
+      green[g]++;
+      blue[b]++;
+      luma[l]++;
+      lumaSum += l;
+      if (r <= 1 && g <= 1 && b <= 1) shadowClip++;
+      if (r >= 254 && g >= 254 && b >= 254) highlightClip++;
+    }
+
+    // Exclude extreme 0/255 spikes when normalizing peak height so midtones remain readable
+    let maxRgb = 1;
+    let maxLuma = 1;
+    for (let i = 1; i < 255; i++) {
+      if (red[i] > maxRgb) maxRgb = red[i];
+      if (green[i] > maxRgb) maxRgb = green[i];
+      if (blue[i] > maxRgb) maxRgb = blue[i];
+      if (luma[i] > maxLuma) maxLuma = luma[i];
+    }
+    if (maxRgb <= 1) {
+      maxRgb = Math.max(red[0], red[255], green[0], green[255], blue[0], blue[255], 1);
+    }
+    if (maxLuma <= 1) {
+      maxLuma = Math.max(luma[0], luma[255], 1);
+    }
+
+    return {
+      red,
+      green,
+      blue,
+      luma,
+      maxRgb,
+      maxLuma,
+      totalPixels,
+      shadowClipPct: (shadowClip / totalPixels) * 100,
+      highlightClipPct: (highlightClip / totalPixels) * 100,
+      meanLuma: lumaSum / totalPixels,
+    };
+  }
+
   public dispose(): void {
     const gl = this.gl;
     if (this.texture) gl.deleteTexture(this.texture);
+    if (this.histTexture) gl.deleteTexture(this.histTexture);
+    if (this.histFbo) gl.deleteFramebuffer(this.histFbo);
     gl.deleteTexture(this.curveTexture);
     gl.deleteTexture(this.lut3dTexture);
     gl.deleteVertexArray(this.vao);

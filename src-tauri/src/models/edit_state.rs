@@ -47,9 +47,116 @@ pub struct ColorState {
     pub enabled: bool,
     pub white_balance: WhiteBalanceState,
     pub basic: BasicColorState,
+    #[serde(default)]
+    pub presence: ColorPresenceState,
+    #[serde(default)]
+    pub detail: DetailState,
+    #[serde(default)]
+    pub lens: LensState,
+    #[serde(default)]
+    pub color_grading: ColorGradingState,
+    #[serde(default)]
+    pub effects: EffectsState,
+    #[serde(default)]
+    pub calibration: CalibrationState,
     pub hsl: HslState,
     pub curves: CurvesState,
     pub lut: LutState,
+}
+
+fn default_grain_size() -> f32 {
+    0.35
+}
+fn default_grain_roughness() -> f32 {
+    0.5
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EffectsState {
+    #[serde(default)]
+    pub grain_amount: f32,
+    #[serde(default = "default_grain_size")]
+    pub grain_size: f32,
+    #[serde(default = "default_grain_roughness")]
+    pub grain_roughness: f32,
+    #[serde(default)]
+    pub glow: f32,
+    #[serde(default)]
+    pub fade: f32,
+}
+
+impl Default for EffectsState {
+    fn default() -> Self {
+        Self {
+            grain_amount: 0.0,
+            grain_size: 0.35,
+            grain_roughness: 0.5,
+            glow: 0.0,
+            fade: 0.0,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CalibrationState {
+    #[serde(default)]
+    pub shadow_tint: f32,
+    #[serde(default)]
+    pub red_hue: f32,
+    #[serde(default)]
+    pub red_sat: f32,
+    #[serde(default)]
+    pub green_hue: f32,
+    #[serde(default)]
+    pub green_sat: f32,
+    #[serde(default)]
+    pub blue_hue: f32,
+    #[serde(default)]
+    pub blue_sat: f32,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ColorWheelValue {
+    #[serde(default)]
+    pub hue: f32,
+    #[serde(default)]
+    pub sat: f32,
+    #[serde(default)]
+    pub lum: f32,
+}
+
+fn default_cg_blending() -> f32 {
+    0.5
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ColorGradingState {
+    #[serde(default)]
+    pub shadows: ColorWheelValue,
+    #[serde(default)]
+    pub midtones: ColorWheelValue,
+    #[serde(default)]
+    pub highlights: ColorWheelValue,
+    #[serde(default = "default_cg_blending")]
+    pub blending: f32,
+    #[serde(default)]
+    pub balance: f32,
+}
+
+impl Default for ColorGradingState {
+    fn default() -> Self {
+        Self {
+            shadows: ColorWheelValue::default(),
+            midtones: ColorWheelValue::default(),
+            highlights: ColorWheelValue::default(),
+            blending: 0.5,
+            balance: 0.0,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -66,6 +173,39 @@ pub struct BasicColorState {
     pub contrast: f32,
     pub highlights: f32,
     pub shadows: f32,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ColorPresenceState {
+    #[serde(default)]
+    pub vibrance: f32,
+    #[serde(default)]
+    pub saturation: f32,
+    #[serde(default)]
+    pub dehaze: f32,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DetailState {
+    #[serde(default)]
+    pub sharpen: f32,
+    #[serde(default)]
+    pub clarity: f32,
+    #[serde(default)]
+    pub noise_reduction: f32,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LensState {
+    #[serde(default)]
+    pub distortion: f32,
+    #[serde(default)]
+    pub chromatic_aberration: f32,
+    #[serde(default)]
+    pub vignette: f32,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -280,6 +420,12 @@ impl EditState {
                     highlights: 0.0,
                     shadows: 0.0,
                 },
+                presence: ColorPresenceState::default(),
+                detail: DetailState::default(),
+                lens: LensState::default(),
+                color_grading: ColorGradingState::default(),
+                effects: EffectsState::default(),
+                calibration: CalibrationState::default(),
                 hsl: HslState::default(),
                 curves: CurvesState::default(),
                 lut: LutState {

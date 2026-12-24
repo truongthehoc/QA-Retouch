@@ -30,3 +30,36 @@
 ::-webkit-scrollbar-thumb:hover {
   background: #464655;
 }
+
+/* High-contrast StudioSlider thumb */
+.studio-range {
+  -webkit-appearance: none;
+  appearance: none;
+  background: transparent;
+}
+.studio-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 14px;
+  width: 14px;
+  border-radius: 9999px;
+  border: 2px solid #ffffff;
+  background-color: #18181b;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.85);
+  transition: transform 0.12s ease;
+}
+.studio-range:hover::-webkit-slider-thumb {
+  transform: scale(1.12);
+}
+.studio-range::-moz-range-thumb {
+  height: 14px;
+  width: 14px;
+  border-radius: 9999px;
+  border: 2px solid #ffffff;
+  background-color: #18181b;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.85);
+  transition: transform 0.12s ease;
+}
+.studio-range:hover::-moz-range-thumb {
+  transform: scale(1.12);
+}
