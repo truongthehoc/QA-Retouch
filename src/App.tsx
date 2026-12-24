@@ -1,14 +1,17 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { listen } from "@tauri-apps/api/event";
 import {
   Columns2,
   Eye,
   FolderOpen,
   Image as ImageIcon,
+  Loader2,
   Redo2,
   Square,
   Trash2,
   Undo2,
 } from "lucide-react";
+import type { ImageEntry } from "./schemas/editState";
 import { BatchSyncModal } from "./components/modals/BatchSyncModal";
 import { CanvasViewport } from "./components/workspace/CanvasViewport";
 import { Filmstrip } from "./components/filmstrip/Filmstrip";
@@ -44,14 +47,17 @@ export default function App() {
   const selectedIds = useProjectStore((s) => s.selectedIds);
   const proxyMaxEdge = useProjectStore((s) => s.proxyMaxEdge);
   const isImporting = useProjectStore((s) => s.isImporting);
+  const importProgress = useProjectStore((s) => s.importProgress);
   const statusMessage = useProjectStore((s) => s.statusMessage);
   const errorMessage = useProjectStore((s) => s.errorMessage);
   const addImages = useProjectStore((s) => s.addImages);
+  const addImageStreaming = useProjectStore((s) => s.addImageStreaming);
   const upsertImage = useProjectStore((s) => s.upsertImage);
   const setActiveId = useProjectStore((s) => s.setActiveId);
   const toggleSelectId = useProjectStore((s) => s.toggleSelectId);
   const setProxyMaxEdge = useProjectStore((s) => s.setProxyMaxEdge);
   const setImporting = useProjectStore((s) => s.setImporting);
+  const setImportProgress = useProjectStore((s) => s.setImportProgress);
   const setStatus = useProjectStore((s) => s.setStatus);
   const setError = useProjectStore((s) => s.setError);
   const clearImages = useProjectStore((s) => s.clearImages);
@@ -95,6 +101,51 @@ export default function App() {
       .then((status) => setVisionStatus(status))
       .catch(() => {});
   }, [setVisionStatus]);
+
+  // Listen to progressive folder import events so photo #1 opens immediately while rest stream in
+  useEffect(() => {
+    if (!isTauriRuntime()) return;
+    let active = true;
+    const unlisteners: (() => void)[] = [];
+
+    void Promise.all([
+      listen<{ total: number }>("import-started", (e) => {
+        if (!active) return;
+        setImportProgress({ done: 0, total: e.payload.total, fileName: "" });
+        setStatus(`Đang nạp 0/${e.payload.total} ảnh...`);
+      }),
+      listen<{
+        done: number;
+        total: number;
+        fileName: string;
+        entry: ImageEntry | null;
+      }>("import-progress", (e) => {
+        if (!active) return;
+        const { done, total, fileName, entry } = e.payload;
+        setImportProgress({ done, total, fileName });
+        setStatus(`Đang nạp (${done}/${total}): ${fileName}`);
+        if (entry) {
+          addImageStreaming(entry);
+        }
+      }),
+      listen<{ total: number }>("import-finished", (e) => {
+        if (!active) return;
+        setImportProgress(null);
+        setStatus(`Đã nạp xong ${e.payload.total} ảnh`);
+      }),
+    ]).then((fns) => {
+      if (!active) {
+        fns.forEach((u) => u());
+      } else {
+        unlisteners.push(...fns);
+      }
+    });
+
+    return () => {
+      active = false;
+      unlisteners.forEach((u) => u());
+    };
+  }, [addImageStreaming, setImportProgress, setStatus]);
 
   const loadLutFromPath = useCallback(
     async (filePath: string | null) => {
@@ -275,6 +326,7 @@ export default function App() {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
       setImporting(false);
+      setImportProgress(null);
     }
   };
 
@@ -463,14 +515,20 @@ export default function App() {
             <ImageIcon className="h-3.5 w-3.5 text-sky-400" />
             Mở ảnh
           </button>
-          <button
+      <button
             type="button"
             onClick={handleOpenFolder}
             disabled={isImporting}
-            className="flex items-center gap-1.5 rounded-md border border-studio-border bg-studio-elevated px-2.5 py-1.5 text-xs font-medium transition hover:bg-studio-border disabled:opacity-50"
+            className="flex items-center gap-1.5 rounded-md border border-studio-border bg-studio-elevated px-2.5 py-1.5 text-xs font-medium transition hover:bg-studio-border disabled:opacity-60"
           >
-            <FolderOpen className="h-3.5 w-3.5 text-sky-400" />
-            Mở thư mục
+            {isImporting ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin text-sky-400" />
+            ) : (
+              <FolderOpen className="h-3.5 w-3.5 text-sky-400" />
+            )}
+            {isImporting && importProgress
+              ? `Đang nạp ${importProgress.done}/${importProgress.total}`
+              : "Mở thư mục"}
           </button>
           {images.length > 0 && (
             <button
@@ -540,16 +598,34 @@ export default function App() {
         </div>
 
         {/* Right status */}
-        <div className="max-w-[260px] truncate text-right text-[11px] text-studio-muted">
+        <div className="flex max-w-[280px] items-center justify-end gap-1.5 truncate text-right text-[11px] text-studio-muted">
+          {isImporting && <Loader2 className="h-3 w-3 shrink-0 animate-spin text-sky-400" />}
           {errorMessage ? (
-            <span className="text-red-300" title={errorMessage}>
+            <span className="truncate text-red-300" title={errorMessage}>
               {errorMessage}
             </span>
           ) : (
-            <span title={statusMessage}>{statusMessage}</span>
+            <span className="truncate" title={statusMessage}>
+              {statusMessage}
+            </span>
           )}
         </div>
       </header>
+
+      {/* Thin live import progress bar */}
+      {isImporting && (
+        <div className="h-0.5 w-full shrink-0 overflow-hidden bg-studio-bg">
+          <div
+            className="h-full bg-studio-accent transition-all duration-150"
+            style={{
+              width:
+                importProgress && importProgress.total > 0
+                  ? `${Math.max(4, Math.round((importProgress.done / importProgress.total) * 100))}%`
+                  : "25%",
+            }}
+          />
+        </div>
+      )}
 
       {/* Main Workspace */}
       <main className="flex min-h-0 flex-1 overflow-hidden">

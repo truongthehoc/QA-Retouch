@@ -1,4 +1,4 @@
-import { FileJson2 } from "lucide-react";
+import { FileJson2, Loader2 } from "lucide-react";
 import { useProjectStore } from "../../store/useProjectStore";
 import { resolveLocalImageUrl } from "../../utils/tauriBridge";
 
@@ -10,12 +10,28 @@ export function Filmstrip({ onSelectImage }: FilmstripProps) {
   const images = useProjectStore((s) => s.images);
   const activeId = useProjectStore((s) => s.activeId);
   const selectedIds = useProjectStore((s) => s.selectedIds);
+  const isImporting = useProjectStore((s) => s.isImporting);
+  const importProgress = useProjectStore((s) => s.importProgress);
 
   return (
     <footer className="flex h-28 shrink-0 items-center border-t border-studio-border bg-studio-panel px-3">
       {images.length === 0 ? (
-        <div className="flex w-full items-center justify-center text-xs text-studio-muted">
-          Danh sách ảnh trống — bấm &ldquo;Mở ảnh&rdquo; hoặc &ldquo;Mở thư mục&rdquo; để nạp JPEG/PNG.
+        <div className="flex w-full items-center justify-center gap-2 text-xs text-studio-muted">
+          {isImporting ? (
+            <>
+              <Loader2 className="h-4 w-4 animate-spin text-sky-400" />
+              <span>
+                Đang quét &amp; nạp ảnh
+                {importProgress && importProgress.total > 0
+                  ? ` (${importProgress.done}/${importProgress.total}) — ${importProgress.fileName}`
+                  : "..."}
+              </span>
+            </>
+          ) : (
+            <span>
+              Danh sách ảnh trống — bấm &ldquo;Mở ảnh&rdquo; hoặc &ldquo;Mở thư mục&rdquo; để nạp JPEG/PNG.
+            </span>
+          )}
         </div>
       ) : (
         <div className="flex h-full w-full items-center gap-2.5 overflow-x-auto py-2">
@@ -60,6 +76,15 @@ export function Filmstrip({ onSelectImage }: FilmstripProps) {
               </button>
             );
           })}
+
+          {isImporting && importProgress && (
+            <div className="flex h-full w-24 shrink-0 flex-col items-center justify-center gap-1 rounded-lg border border-dashed border-sky-400/50 bg-studio-elevated/50 text-[10px] text-sky-300">
+              <Loader2 className="h-4 w-4 animate-spin" />
+              <span className="font-mono">
+                {importProgress.done}/{importProgress.total}
+              </span>
+            </div>
+          )}
         </div>
       )}
     </footer>

@@ -135,8 +135,30 @@ pub async fn import_image(path: String) -> Result<ImageEntry, String> {
         .map_err(|e| e.to_string())?
 }
 
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Arc;
+use tauri::Emitter;
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ImportStartedPayload {
+    pub total: usize,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ImportProgressPayload {
+    pub done: usize,
+    pub total: usize,
+    pub file_name: String,
+    pub entry: Option<ImageEntry>,
+}
+
 #[tauri::command]
-pub async fn import_folder(folder_path: String) -> Result<Vec<ImageEntry>, String> {
+pub async fn import_folder(
+    app: tauri::AppHandle,
+    folder_path: String,
+) -> Result<Vec<ImageEntry>, String> {
     let dir = PathBuf::from(&folder_path);
     if !dir.exists() || !dir.is_dir() {
         return Err(format!("Không tìm thấy thư mục: {folder_path}"));
@@ -152,12 +174,68 @@ pub async fn import_folder(folder_path: String) -> Result<Vec<ImageEntry>, Strin
 
         files.sort_by(|a, b| a.file_name().cmp(&b.file_name()));
 
-        let entries: Vec<ImageEntry> = files
-            .par_iter()
-            .filter_map(|p| process_image_entry(p, false).ok())
-            .collect();
+        let total = files.len();
+        let _ = app.emit("import-started", ImportStartedPayload { total });
 
-        Ok(entries)
+        if total == 0 {
+            return Ok(Vec::new());
+        }
+
+        // First process image #0 immediately so the canvas opens in < 0.3s
+        let done_counter = Arc::new(AtomicUsize::new(0));
+        let mut results: Vec<ImageEntry> = Vec::with_capacity(total);
+
+        if let Some(first_path) = files.first() {
+            let fname = first_path
+                .file_name()
+                .and_then(|n| n.to_str())
+                .unwrap_or("")
+                .to_string();
+            let entry = process_image_entry(first_path, true).ok();
+            let done = done_counter.fetch_add(1, Ordering::SeqCst) + 1;
+            let _ = app.emit(
+                "import-progress",
+                ImportProgressPayload {
+                    done,
+                    total,
+                    file_name: fname,
+                    entry: entry.clone(),
+                },
+            );
+            if let Some(e) = entry {
+                results.push(e);
+            }
+        }
+
+        // Stream remaining thumbnails in parallel using rayon
+        if files.len() > 1 {
+            let rest: Vec<ImageEntry> = files[1..]
+                .par_iter()
+                .filter_map(|p| {
+                    let fname = p
+                        .file_name()
+                        .and_then(|n| n.to_str())
+                        .unwrap_or("")
+                        .to_string();
+                    let entry = process_image_entry(p, false).ok();
+                    let done = done_counter.fetch_add(1, Ordering::SeqCst) + 1;
+                    let _ = app.emit(
+                        "import-progress",
+                        ImportProgressPayload {
+                            done,
+                            total,
+                            file_name: fname,
+                            entry: entry.clone(),
+                        },
+                    );
+                    entry
+                })
+                .collect();
+            results.extend(rest);
+        }
+
+        let _ = app.emit("import-finished", ImportStartedPayload { total: results.len() });
+        Ok(results)
     })
     .await
     .map_err(|e| e.to_string())?

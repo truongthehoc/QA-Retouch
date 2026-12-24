@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from "react";
-import { ImagePlus, MoveHorizontal } from "lucide-react";
+import { ImagePlus, Loader2, MoveHorizontal } from "lucide-react";
 import { createIdentityLut3D } from "../../engine/LutLoader";
 import { WebGLPipeline } from "../../engine/WebGLPipeline";
 import { useEditStore } from "../../store/useEditStore";
+import { useProjectStore } from "../../store/useProjectStore";
 
 interface CanvasViewportProps {
   onOpenImage: () => void;
@@ -14,6 +15,8 @@ export function CanvasViewport({ onOpenImage, onOpenFolder }: CanvasViewportProp
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const pipelineRef = useRef<WebGLPipeline | null>(null);
 
+  const isImporting = useProjectStore((s) => s.isImporting);
+  const importProgress = useProjectStore((s) => s.importProgress);
   const proxyUrl = useEditStore((s) => s.proxyUrl);
   const proxyWidth = useEditStore((s) => s.proxyWidth);
   const proxyHeight = useEditStore((s) => s.proxyHeight);
@@ -293,29 +296,56 @@ export function CanvasViewport({ onOpenImage, onOpenFolder }: CanvasViewportProp
 
       {!proxyUrl && !isLoadingProxy && !webglError && (
         <div className="absolute inset-0 flex flex-col items-center justify-center gap-4 text-center">
-          <div className="rounded-2xl border border-studio-border bg-studio-panel/90 p-8 shadow-2xl">
-            <ImagePlus className="mx-auto mb-3 h-10 w-10 text-studio-accent" />
-            <h2 className="text-lg font-semibold text-studio-text">
-              QA-Retouch Studio (V0.3)
-            </h2>
-            <p className="mt-1 max-w-sm text-xs text-studio-muted">
-              100% Local-first • Color Pipeline • Face Mesh &amp; Real-time Reshape
-            </p>
-            <div className="mt-5 flex items-center justify-center gap-3">
-              <button
-                onClick={onOpenImage}
-                className="rounded-lg bg-studio-accent px-4 py-2 text-xs font-medium text-white transition hover:brightness-110"
-              >
-                Mở 1 ảnh
-              </button>
-              <button
-                onClick={onOpenFolder}
-                className="rounded-lg border border-studio-border bg-studio-elevated px-4 py-2 text-xs font-medium text-studio-text transition hover:bg-studio-border"
-              >
-                Mở thư mục ảnh
-              </button>
+          {isImporting ? (
+            <div className="w-80 rounded-2xl border border-studio-border bg-studio-panel/95 p-6 shadow-2xl">
+              <div className="mx-auto mb-3 flex h-10 w-10 items-center justify-center rounded-full bg-studio-accent/15">
+                <Loader2 className="h-5 w-5 animate-spin text-sky-400" />
+              </div>
+              <h2 className="text-sm font-semibold text-studio-text">
+                Đang nạp ảnh vào studio...
+              </h2>
+              <p className="mt-1 truncate text-[11px] text-studio-muted">
+                {importProgress
+                  ? `${importProgress.done} / ${importProgress.total} — ${importProgress.fileName}`
+                  : "Đang quét thư mục..."}
+              </p>
+              <div className="mt-3 h-1.5 w-full overflow-hidden rounded-full bg-studio-bg">
+                <div
+                  className="h-full rounded-full bg-studio-accent transition-all duration-150"
+                  style={{
+                    width:
+                      importProgress && importProgress.total > 0
+                        ? `${Math.max(4, Math.round((importProgress.done / importProgress.total) * 100))}%`
+                        : "18%",
+                  }}
+                />
+              </div>
             </div>
-          </div>
+          ) : (
+            <div className="rounded-2xl border border-studio-border bg-studio-panel/90 p-8 shadow-2xl">
+              <ImagePlus className="mx-auto mb-3 h-10 w-10 text-studio-accent" />
+              <h2 className="text-lg font-semibold text-studio-text">
+                QA-Retouch Studio (V0.3)
+              </h2>
+              <p className="mt-1 max-w-sm text-xs text-studio-muted">
+                100% Local-first • Color Pipeline • Face Mesh &amp; Real-time Reshape
+              </p>
+              <div className="mt-5 flex items-center justify-center gap-3">
+                <button
+                  onClick={onOpenImage}
+                  className="rounded-lg bg-studio-accent px-4 py-2 text-xs font-medium text-white transition hover:brightness-110"
+                >
+                  Mở 1 ảnh
+                </button>
+                <button
+                  onClick={onOpenFolder}
+                  className="rounded-lg border border-studio-border bg-studio-elevated px-4 py-2 text-xs font-medium text-studio-text transition hover:bg-studio-border"
+                >
+                  Mở thư mục ảnh
+                </button>
+              </div>
+            </div>
+          )}
         </div>
       )}
 
