@@ -130,7 +130,7 @@ export const useEditStore = create<EditStore>((set) => ({
   isAnalyzingFaces: false,
   visionError: null,
   selectedFaceId: null,
-  showLandmarksOverlay: true,
+  showLandmarksOverlay: false,
 
   undoStack: [],
   redoStack: [],
@@ -302,6 +302,8 @@ export const useEditStore = create<EditStore>((set) => ({
           ...state.sidecar,
           portrait: { ...state.sidecar.portrait, reshape: nextReshape },
         },
+        // Auto-hide landmark overlay while adjusting so user can inspect facial details clearly
+        showLandmarksOverlay: false,
         isDirty: true,
       };
     }),

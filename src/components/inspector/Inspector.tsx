@@ -562,7 +562,7 @@ export function Inspector({
                     }`}
                   >
                     <Eye className="h-3 w-3" />
-                    Điểm mốc
+                    {showLandmarksOverlay ? "Ẩn điểm mốc" : "Hiện điểm mốc"}
                   </button>
                 </div>
               )}
