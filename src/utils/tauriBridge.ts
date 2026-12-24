@@ -1,5 +1,5 @@
 import { convertFileSrc, invoke } from "@tauri-apps/api/core";
-import { open } from "@tauri-apps/plugin-dialog";
+import { open, save } from "@tauri-apps/plugin-dialog";
 import type { ColorState, EditState, ImageEntry, LoadedProxyResult } from "../schemas/editState";
 import type { SyncColorGroups } from "../engine/colorSpec";
 
@@ -178,4 +178,54 @@ export async function saveFaceAnalysisCmd(
   analysis: import("../schemas/editState").FaceAnalysisResult
 ): Promise<import("../schemas/editState").FaceAnalysisResult> {
   return invoke("save_face_analysis", { imagePath, analysis });
+}
+
+export type ExportFormat = "jpeg" | "png" | "webp" | "tiff";
+export type ExportColorSpace = "srgb" | "display-p3" | "adobe-rgb" | "prophoto-rgb";
+
+export interface ExportResult {
+  outputPath: string;
+  bytesWritten: number;
+  width: number;
+  height: number;
+  format: string;
+  colorSpace: string;
+}
+
+export async function pickExportFilePath(
+  defaultFileName: string,
+  format: ExportFormat
+): Promise<string | null> {
+  if (!isTauriRuntime()) return null;
+  const filterMap: Record<ExportFormat, { name: string; extensions: string[] }> = {
+    jpeg: { name: "JPEG Image", extensions: ["jpg", "jpeg"] },
+    png: { name: "PNG Image", extensions: ["png"] },
+    webp: { name: "WebP Image", extensions: ["webp"] },
+    tiff: { name: "TIFF Image", extensions: ["tif", "tiff"] },
+  };
+  const selected = await save({
+    defaultPath: defaultFileName,
+    filters: [filterMap[format]],
+  });
+  return typeof selected === "string" ? selected : null;
+}
+
+export async function exportRenderedImageCmd(params: {
+  outputPath: string;
+  width: number;
+  height: number;
+  rgbaBytes: Uint8Array;
+  format: ExportFormat;
+  quality: number;
+  colorSpace: ExportColorSpace;
+}): Promise<ExportResult> {
+  return invoke<ExportResult>("export_rendered_image", {
+    outputPath: params.outputPath,
+    width: params.width,
+    height: params.height,
+    rgbaBytes: Array.from(params.rgbaBytes),
+    format: params.format,
+    quality: params.quality,
+    colorSpace: params.colorSpace,
+  });
 }

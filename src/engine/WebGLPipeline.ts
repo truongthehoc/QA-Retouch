@@ -679,6 +679,103 @@ export class WebGLPipeline {
     };
   }
 
+  /**
+   * Renders the full edited image (color pipeline + LUT + curves + reshape) offscreen
+   * at up to `maxEdge` pixels on the longest side and returns top-down RGBA8 bytes.
+   */
+  public renderToRgba(
+    params: RenderParams,
+    maxEdge: number | null
+  ): { width: number; height: number; rgba: Uint8Array } | null {
+    if (!this.hasTexture || !this.texture) return null;
+    const gl = this.gl;
+
+    const maxTex = gl.getParameter(gl.MAX_RENDERBUFFER_SIZE) as number;
+    const cap = maxEdge && maxEdge > 0 ? Math.min(maxEdge, maxTex) : maxTex;
+    const longest = Math.max(this.imageWidth, this.imageHeight, 1);
+    const scale = longest > cap ? cap / longest : 1.0;
+    const outW = Math.max(1, Math.round(this.imageWidth * scale));
+    const outH = Math.max(1, Math.round(this.imageHeight * scale));
+
+    const tex = gl.createTexture();
+    const fbo = gl.createFramebuffer();
+    if (!tex || !fbo) {
+      if (tex) gl.deleteTexture(tex);
+      if (fbo) gl.deleteFramebuffer(fbo);
+      return null;
+    }
+
+    gl.bindTexture(gl.TEXTURE_2D, tex);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texImage2D(
+      gl.TEXTURE_2D,
+      0,
+      gl.RGBA,
+      outW,
+      outH,
+      0,
+      gl.RGBA,
+      gl.UNSIGNED_BYTE,
+      null
+    );
+
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+    gl.framebufferTexture2D(
+      gl.FRAMEBUFFER,
+      gl.COLOR_ATTACHMENT0,
+      gl.TEXTURE_2D,
+      tex,
+      0
+    );
+
+    const complete = gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
+    if (!complete) {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      gl.bindTexture(gl.TEXTURE_2D, null);
+      gl.deleteTexture(tex);
+      gl.deleteFramebuffer(fbo);
+      return null;
+    }
+
+    const imgAspect = this.imageWidth / Math.max(this.imageHeight, 1);
+    gl.viewport(0, 0, outW, outH);
+    this.bindRenderUniforms(
+      { ...params, showOriginal: false },
+      1.0,
+      1.0,
+      0.0,
+      0.0,
+      outW,
+      outH,
+      0,
+      imgAspect
+    );
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+
+    const raw = new Uint8Array(outW * outH * 4);
+    gl.readPixels(0, 0, outW, outH, gl.RGBA, gl.UNSIGNED_BYTE, raw);
+
+    gl.bindVertexArray(null);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.bindTexture(gl.TEXTURE_2D, null);
+    gl.deleteTexture(tex);
+    gl.deleteFramebuffer(fbo);
+    gl.viewport(0, 0, this.canvas.width, this.canvas.height);
+
+    // Flip vertically: WebGL readPixels is bottom-up, image encoders expect top-down
+    const rowBytes = outW * 4;
+    const flipped = new Uint8Array(raw.length);
+    for (let y = 0; y < outH; y++) {
+      const srcOffset = (outH - 1 - y) * rowBytes;
+      flipped.set(raw.subarray(srcOffset, srcOffset + rowBytes), y * rowBytes);
+    }
+
+    return { width: outW, height: outH, rgba: flipped };
+  }
+
   public dispose(): void {
     const gl = this.gl;
     if (this.texture) gl.deleteTexture(this.texture);

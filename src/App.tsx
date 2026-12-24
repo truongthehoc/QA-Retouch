@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import {
   Columns2,
+  Download,
   Eye,
   FolderOpen,
   Image as ImageIcon,
@@ -13,16 +14,19 @@ import {
 } from "lucide-react";
 import type { ImageEntry } from "./schemas/editState";
 import { BatchSyncModal } from "./components/modals/BatchSyncModal";
+import { ExportModal, type ExportOptions } from "./components/modals/ExportModal";
 import { CanvasViewport } from "./components/workspace/CanvasViewport";
 import { Filmstrip } from "./components/filmstrip/Filmstrip";
 import { Inspector } from "./components/inspector/Inspector";
 import type { SyncColorGroups } from "./engine/colorSpec";
 import { detectFacesLocally } from "./engine/faceLandmarker";
-import { parseCubeLut } from "./engine/LutLoader";
+import { createIdentityLut3D, parseCubeLut } from "./engine/LutLoader";
+import { WebGLPipeline } from "./engine/WebGLPipeline";
 import { useEditStore } from "./store/useEditStore";
 import { useProjectStore, type ProxyMaxEdge } from "./store/useProjectStore";
 import {
   batchSyncColorCmd,
+  exportRenderedImageCmd,
   getCachedLandmarksCmd,
   getVisionStatusCmd,
   importFolderCmd,
@@ -31,6 +35,7 @@ import {
   loadImageProxyCmd,
   loadSidecarCmd,
   pickCubeLutFile,
+  pickExportFilePath,
   pickImageFile,
   pickImageFolder,
   readLutFileCmd,
@@ -91,6 +96,8 @@ export default function App() {
 
   const [showBatchSyncModal, setShowBatchSyncModal] = useState(false);
   const [isSyncingBatch, setIsSyncingBatch] = useState(false);
+  const [showExportModal, setShowExportModal] = useState(false);
+  const [isExporting, setIsExporting] = useState(false);
 
   const loadTokenRef = useRef(0);
   const loadedLutPathRef = useRef<string | null>(null);
@@ -270,6 +277,11 @@ export default function App() {
       } else if ((mod && e.key.toLowerCase() === "y") || (mod && e.shiftKey && e.key.toLowerCase() === "z")) {
         e.preventDefault();
         redo();
+      } else if (mod && e.shiftKey && e.key.toLowerCase() === "e") {
+        e.preventDefault();
+        if (useEditStore.getState().sidecar) {
+          setShowExportModal(true);
+        }
       }
     };
     const onKeyUp = (e: KeyboardEvent) => {
@@ -491,6 +503,88 @@ export default function App() {
     }
   };
 
+  const handleConfirmExport = async (options: ExportOptions) => {
+    const active = images.find((i) => i.id === activeId);
+    const editState = useEditStore.getState();
+    if (!active || !editState.proxyUrl || !editState.sidecar || !isTauriRuntime()) {
+      setError("Không thể xuất ảnh khi chưa mở ảnh trong ứng dụng Tauri.");
+      return;
+    }
+
+    const extMap = { jpeg: "jpg", png: "png", webp: "webp", tiff: "tif" } as const;
+    const dot = active.fileName.lastIndexOf(".");
+    const stem = dot > 0 ? active.fileName.slice(0, dot) : active.fileName;
+    const defaultName = `${stem}${options.suffix}.${extMap[options.format]}`;
+
+    const outputPath = await pickExportFilePath(defaultName, options.format);
+    if (!outputPath) return;
+
+    setIsExporting(true);
+    setError(null);
+    setStatus(`Đang xuất ${defaultName}...`);
+
+    try {
+      // Load active proxy image for GPU export render
+      const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+        const el = new Image();
+        el.crossOrigin = "anonymous";
+        el.onload = () => resolve(el);
+        el.onerror = () => reject(new Error("Không thể nạp ảnh nguồn để xuất."));
+        el.src = editState.proxyUrl!;
+      });
+
+      const offscreenCanvas = document.createElement("canvas");
+      const exporter = new WebGLPipeline(offscreenCanvas);
+      try {
+        exporter.setImage(img);
+        exporter.setLut3D(editState.loadedLut ?? createIdentityLut3D());
+        const rendered = exporter.renderToRgba(
+          {
+            compareMode: "single",
+            splitPosition: 0.5,
+            showOriginal: false,
+            zoom: 1,
+            panX: 0,
+            panY: 0,
+            color: editState.sidecar.color,
+            reshape: editState.sidecar.portrait.reshape,
+            faces: editState.faceAnalysis?.faces ?? [],
+            selectedFaceId: editState.selectedFaceId,
+          },
+          options.maxEdge
+        );
+        if (!rendered) {
+          throw new Error("Không thể render ảnh xuất bằng WebGL2.");
+        }
+
+        const result = await exportRenderedImageCmd({
+          outputPath,
+          width: rendered.width,
+          height: rendered.height,
+          rgbaBytes: rendered.rgba,
+          format: options.format,
+          quality: options.quality,
+          colorSpace: options.colorSpace,
+        });
+
+        const kb = result.bytesWritten / 1024;
+        const sizeLabel =
+          kb >= 1024 ? `${(kb / 1024).toFixed(2)} MB` : `${Math.round(kb)} KB`;
+        const outName = result.outputPath.split(/[/\\]/).pop() ?? defaultName;
+        setShowExportModal(false);
+        setStatus(
+          `Đã xuất: ${outName} (${result.width}×${result.height} • ${result.colorSpace} • ${sizeLabel})`
+        );
+      } finally {
+        exporter.dispose();
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setIsExporting(false);
+    }
+  };
+
   const activeImage = images.find((i) => i.id === activeId) ?? null;
   const targetSyncCount = selectedIds.filter((id) => id !== activeId).length;
 
@@ -543,18 +637,34 @@ export default function App() {
           )}
         </div>
 
-        {/* Right status */}
-        <div className="flex max-w-[340px] items-center justify-end gap-1.5 truncate text-right text-[11px] text-studio-muted">
-          {isImporting && <Loader2 className="h-3 w-3 shrink-0 animate-spin text-sky-400" />}
-          {errorMessage ? (
-            <span className="truncate text-red-300" title={errorMessage}>
-              {errorMessage}
-            </span>
-          ) : (
-            <span className="truncate" title={statusMessage}>
-              {statusMessage}
-            </span>
-          )}
+        {/* Right status & Export action */}
+        <div className="flex items-center gap-2">
+          <div className="flex max-w-[300px] items-center justify-end gap-1.5 truncate text-right text-[11px] text-studio-muted">
+            {isImporting && <Loader2 className="h-3 w-3 shrink-0 animate-spin text-sky-400" />}
+            {errorMessage ? (
+              <span className="truncate text-red-300" title={errorMessage}>
+                {errorMessage}
+              </span>
+            ) : (
+              <span className="truncate" title={statusMessage}>
+                {statusMessage}
+              </span>
+            )}
+          </div>
+          <button
+            type="button"
+            disabled={!sidecar || !activeImage || isExporting}
+            onClick={() => setShowExportModal(true)}
+            title="Xuất ảnh (Ctrl+Shift+E)"
+            className="flex shrink-0 items-center gap-1.5 rounded-md bg-studio-accent px-2.5 py-1 text-xs font-medium text-white transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-40"
+          >
+            {isExporting ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            ) : (
+              <Download className="h-3.5 w-3.5" />
+            )}
+            Xuất ảnh
+          </button>
         </div>
       </header>
 
@@ -678,6 +788,17 @@ export default function App() {
           isSyncing={isSyncingBatch}
           onClose={() => setShowBatchSyncModal(false)}
           onConfirm={handleConfirmBatchSync}
+        />
+      )}
+
+      {showExportModal && activeImage && (
+        <ExportModal
+          sourceFileName={activeImage.fileName}
+          proxyWidth={useEditStore.getState().proxyWidth || activeImage.width}
+          proxyHeight={useEditStore.getState().proxyHeight || activeImage.height}
+          isExporting={isExporting}
+          onClose={() => setShowExportModal(false)}
+          onConfirm={handleConfirmExport}
         />
       )}
     </div>

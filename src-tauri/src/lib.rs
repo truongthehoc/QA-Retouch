@@ -28,6 +28,7 @@ pub fn run() {
             commands::vision::get_cached_landmarks,
             commands::vision::analyze_faces,
             commands::vision::seed_demo_face_landmarks,
+            commands::export::export_rendered_image,
             commands::vision::save_face_analysis,
         ])
         .run(tauri::generate_context!())
