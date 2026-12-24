@@ -203,6 +203,8 @@ export function createDefaultColorState(): ColorState {
       contrast: 0,
       highlights: 0,
       shadows: 0,
+      whites: 0,
+      blacks: 0,
     },
     presence: createDefaultPresence(),
     detail: createDefaultDetail(),
@@ -225,7 +227,14 @@ export function cloneColorState(color: ColorState): ColorState {
   return {
     enabled: color.enabled,
     whiteBalance: { ...color.whiteBalance },
-    basic: { ...color.basic },
+    basic: {
+      exposure: color.basic.exposure,
+      contrast: color.basic.contrast,
+      highlights: color.basic.highlights,
+      shadows: color.basic.shadows,
+      whites: color.basic.whites ?? 0,
+      blacks: color.basic.blacks ?? 0,
+    },
     presence: {
       ...createDefaultPresence(),
       ...(color.presence ?? {}),

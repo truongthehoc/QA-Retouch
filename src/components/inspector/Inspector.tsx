@@ -223,7 +223,9 @@ export function Inspector({
       (Math.abs(color.basic.exposure) > 0.005 ||
         Math.abs(color.basic.contrast) > 0.005 ||
         Math.abs(color.basic.highlights) > 0.005 ||
-        Math.abs(color.basic.shadows) > 0.005)
+        Math.abs(color.basic.shadows) > 0.005 ||
+        Math.abs(color.basic.whites ?? 0) > 0.005 ||
+        Math.abs(color.basic.blacks ?? 0) > 0.005)
   );
   const isColorModified = Boolean(
     color &&
@@ -445,6 +447,34 @@ export function Inspector({
                 onChange={(v) =>
                   updateColor((c) => {
                     c.basic.shadows = v;
+                  })
+                }
+              />
+              <StudioSlider
+                label="Whites"
+                value={color.basic.whites ?? 0}
+                min={-1}
+                max={1}
+                step={0.01}
+                trackGradient="linear-gradient(to right, #71717a, #d4d4d8 50%, #ffffff)"
+                onInteractionStart={pushUndoSnapshot}
+                onChange={(v) =>
+                  updateColor((c) => {
+                    c.basic.whites = v;
+                  })
+                }
+              />
+              <StudioSlider
+                label="Blacks"
+                value={color.basic.blacks ?? 0}
+                min={-1}
+                max={1}
+                step={0.01}
+                trackGradient="linear-gradient(to right, #000000, #27272a 50%, #71717a)"
+                onInteractionStart={pushUndoSnapshot}
+                onChange={(v) =>
+                  updateColor((c) => {
+                    c.basic.blacks = v;
                   })
                 }
               />

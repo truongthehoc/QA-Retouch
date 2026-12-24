@@ -173,6 +173,10 @@ pub struct BasicColorState {
     pub contrast: f32,
     pub highlights: f32,
     pub shadows: f32,
+    #[serde(default)]
+    pub whites: f32,
+    #[serde(default)]
+    pub blacks: f32,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -419,6 +423,8 @@ impl EditState {
                     contrast: 0.0,
                     highlights: 0.0,
                     shadows: 0.0,
+                    whites: 0.0,
+                    blacks: 0.0,
                 },
                 presence: ColorPresenceState::default(),
                 detail: DetailState::default(),

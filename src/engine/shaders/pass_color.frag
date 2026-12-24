@@ -32,6 +32,8 @@ uniform float u_exposure;         // EV [-3, 3]
 uniform float u_contrast;         // [-1, 1]
 uniform float u_highlights;       // [-1, 1]
 uniform float u_shadows;          // [-1, 1]
+uniform float u_whites;           // [-1, 1]
+uniform float u_blacks;           // [-1, 1]
 
 // 8 HSL bands: [red, orange, yellow, green, aqua, blue, purple, magenta]
 // each vec3 = (deltaHue [-1..1], deltaSat [-1..1], deltaLum [-1..1])
@@ -128,6 +130,26 @@ vec3 applyHighlightsShadows(vec3 linearRgb, float highlights, float shadows) {
   float highlightFactor = exp2(highlights * 0.90 * highlightMask);
 
   return linearRgb * shadowFactor * highlightFactor;
+}
+
+// 4.5. Whites & Blacks point adjustments (linear space, Camera Raw style)
+vec3 applyWhitesBlacks(vec3 linearRgb, float whites, float blacks) {
+  if (abs(whites) < 0.0001 && abs(blacks) < 0.0001) return linearRgb;
+  float luma = dot(linearRgb, LUMA_WEIGHTS);
+  // Whites targets the upper tonal range cleanly without shifting deep shadows
+  float whiteMask = smoothstep(0.45, 1.0, luma);
+  // Blacks targets the lowest tonal range cleanly without washing out midtones
+  float blackMask = 1.0 - smoothstep(0.0, 0.25, luma);
+
+  vec3 outColor = linearRgb;
+  if (abs(whites) >= 0.0001) {
+    outColor *= exp2(whites * 0.75 * whiteMask);
+    outColor += vec3(whites * 0.08 * whiteMask);
+  }
+  if (abs(blacks) >= 0.0001) {
+    outColor += vec3(blacks * 0.09 * blackMask);
+  }
+  return max(outColor, vec3(0.0));
 }
 
 // 5. Contrast around middle gray pivot (0.18 in linear space)
@@ -572,6 +594,9 @@ vec3 runColorPipeline(vec3 originalSrgb, vec2 vignetteUv) {
 
   // Step 4: Highlights & Shadows
   linear = applyHighlightsShadows(linear, u_highlights, u_shadows);
+
+  // Step 4.5: Whites & Blacks
+  linear = applyWhitesBlacks(linear, u_whites, u_blacks);
 
   // Step 5: Contrast
   linear = applyContrast(linear, u_contrast);

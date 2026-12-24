@@ -246,6 +246,8 @@ export function applyPresetToColor(
     out.basic.contrast = lerp(base.basic.contrast, presetColor.basic.contrast, t);
     out.basic.highlights = lerp(base.basic.highlights, presetColor.basic.highlights, t);
     out.basic.shadows = lerp(base.basic.shadows, presetColor.basic.shadows, t);
+    out.basic.whites = lerp(base.basic.whites ?? 0, presetColor.basic.whites ?? 0, t);
+    out.basic.blacks = lerp(base.basic.blacks ?? 0, presetColor.basic.blacks ?? 0, t);
   }
 
   if (groups.presence && presetColor.presence) {

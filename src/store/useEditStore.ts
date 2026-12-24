@@ -229,7 +229,7 @@ export const useEditStore = create<EditStore>((set) => ({
       const prevSnap = cloneColorState(state.sidecar.color);
       const nextColor = cloneColorState(state.sidecar.color);
       if (group === "whiteBalance") nextColor.whiteBalance = { temperature: 0, tint: 0 };
-      else if (group === "basic") nextColor.basic = { exposure: 0, contrast: 0, highlights: 0, shadows: 0 };
+      else if (group === "basic") nextColor.basic = { exposure: 0, contrast: 0, highlights: 0, shadows: 0, whites: 0, blacks: 0 };
       else if (group === "presence") nextColor.presence = createDefaultPresence();
       else if (group === "detail") nextColor.detail = createDefaultDetail();
       else if (group === "lens") nextColor.lens = createDefaultLens();

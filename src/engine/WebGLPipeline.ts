@@ -70,6 +70,8 @@ export class WebGLPipeline {
   private uContrast: WebGLUniformLocation | null;
   private uHighlights: WebGLUniformLocation | null;
   private uShadows: WebGLUniformLocation | null;
+  private uWhites: WebGLUniformLocation | null;
+  private uBlacks: WebGLUniformLocation | null;
   private uHsl: WebGLUniformLocation | null;
   private uLutEnabled: WebGLUniformLocation | null;
   private uLutIntensity: WebGLUniformLocation | null;
@@ -194,6 +196,8 @@ export class WebGLPipeline {
     this.uContrast = gl.getUniformLocation(this.program, "u_contrast");
     this.uHighlights = gl.getUniformLocation(this.program, "u_highlights");
     this.uShadows = gl.getUniformLocation(this.program, "u_shadows");
+    this.uWhites = gl.getUniformLocation(this.program, "u_whites");
+    this.uBlacks = gl.getUniformLocation(this.program, "u_blacks");
     this.uHsl = gl.getUniformLocation(this.program, "u_hsl[0]");
     this.uLutEnabled = gl.getUniformLocation(this.program, "u_lutEnabled");
     this.uLutIntensity = gl.getUniformLocation(this.program, "u_lutIntensity");
@@ -466,6 +470,8 @@ export class WebGLPipeline {
       gl.uniform1f(this.uContrast, c.basic.contrast);
       gl.uniform1f(this.uHighlights, c.basic.highlights);
       gl.uniform1f(this.uShadows, c.basic.shadows);
+      gl.uniform1f(this.uWhites, c.basic.whites ?? 0);
+      gl.uniform1f(this.uBlacks, c.basic.blacks ?? 0);
 
       const hslData = new Float32Array(24);
       HSL_BANDS.forEach((band, i) => {
