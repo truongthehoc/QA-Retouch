@@ -98,8 +98,8 @@ export function StudioSlider({
   };
 
   return (
-    <div className="space-y-1">
-      <div className="flex items-center justify-between gap-2 text-[11px]">
+    <div className="space-y-0.5">
+      <div className="flex items-center justify-between gap-2 text-[10.5px] leading-tight">
         <button
           type="button"
           onDoubleClick={() => {
@@ -124,14 +124,14 @@ export function StudioSlider({
             onBlur={commitValue}
             onKeyDown={handleInputKeyDown}
             aria-label={`Nhập chỉ số ${label}`}
-            className="w-14 shrink-0 rounded border border-sky-400/80 bg-studio-bg px-1 py-0 text-right font-mono text-[10px] tabular-nums text-white outline-none ring-1 ring-sky-400/30"
+            className="w-12 shrink-0 rounded border border-sky-400/80 bg-studio-bg px-1 py-0 text-right font-mono text-[9.5px] tabular-nums text-white outline-none ring-1 ring-sky-400/30"
           />
         ) : (
           <button
             type="button"
             onClick={startEditing}
             title="Click để nhập chỉ số • Enter để áp dụng • Esc để hủy"
-            className={`shrink-0 cursor-text rounded px-1 py-0 font-mono text-[10px] tabular-nums transition hover:bg-studio-panel hover:text-white hover:ring-1 hover:ring-white/20 ${
+            className={`shrink-0 cursor-text rounded px-1 py-0 font-mono text-[9.5px] tabular-nums transition hover:bg-studio-panel hover:text-white hover:ring-1 hover:ring-white/20 ${
               isModified ? "text-sky-300" : "text-studio-muted"
             }`}
           >
@@ -140,11 +140,11 @@ export function StudioSlider({
         )}
       </div>
 
-      <div className="relative flex h-4 items-center">
+      <div className="relative flex h-3 items-center">
         {/* Track */}
         <div
           className={`relative w-full overflow-hidden rounded-full ring-1 ring-white/15 ${
-            trackGradient ? "h-2 shadow-inner" : "h-1.5 bg-zinc-700/80"
+            trackGradient ? "h-1.5 shadow-inner" : "h-1 bg-zinc-700/80"
           }`}
           style={trackGradient ? { background: trackGradient } : undefined}
         >

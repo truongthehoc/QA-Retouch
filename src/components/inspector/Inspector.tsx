@@ -95,7 +95,7 @@ export function Inspector({
   const setShowLandmarksOverlay = useEditStore((s) => s.setShowLandmarksOverlay);
   const resetView = useEditStore((s) => s.resetView);
 
-  const [activeTab, setActiveTab] = useState<InspectorTab>("color");
+  const [activeTab, setActiveTab] = useState<InspectorTab | null>("color");
   const [activeHslBand, setActiveHslBand] = useState<HslBandKey>("orange");
   const [activeCgZone, setActiveCgZone] = useState<"shadows" | "midtones" | "highlights">("midtones");
   const [activeCurveChannel, setActiveCurveChannel] = useState<CurveChannel>("master");
@@ -130,45 +130,54 @@ export function Inspector({
     HSL_BANDS.find((b) => b.key === activeHslBand) ?? HSL_BANDS[0];
   const hslGradients = getHslBandGradients(activeHslBandObj.centerDeg);
 
+  const railItems: { key: InspectorTab; label: string; icon: typeof SlidersHorizontal }[] = [
+    { key: "color", label: "Màu sắc (V0.2)", icon: SlidersHorizontal },
+    { key: "reshape", label: "Nắn mặt (V0.3)", icon: UserRound },
+  ];
+
+  const handleTogglePanel = (tab: InspectorTab) => {
+    setActiveTab((prev) => (prev === tab ? null : tab));
+  };
+
   return (
-    <aside className="flex w-80 shrink-0 flex-col border-l border-studio-border bg-studio-panel">
-      {/* Tab switcher */}
-      <div className="grid grid-cols-2 border-b border-studio-border bg-studio-bg/60 p-1 text-[11px] font-medium">
-        <button
-          type="button"
-          onClick={() => setActiveTab("color")}
-          className={`flex items-center justify-center gap-1.5 rounded-md py-1.5 transition ${
-            activeTab === "color"
-              ? "bg-studio-panel text-sky-300 shadow"
-              : "text-studio-muted hover:text-studio-text"
-          }`}
-        >
-          <SlidersHorizontal className="h-3.5 w-3.5" />
-          Màu sắc (V0.2)
-        </button>
-        <button
-          type="button"
-          onClick={() => setActiveTab("reshape")}
-          className={`flex items-center justify-center gap-1.5 rounded-md py-1.5 transition ${
-            activeTab === "reshape"
-              ? "bg-studio-panel text-sky-300 shadow"
-              : "text-studio-muted hover:text-studio-text"
-          }`}
-        >
-          <UserRound className="h-3.5 w-3.5" />
-          Nắn mặt (V0.3)
-        </button>
-      </div>
+    <div className="flex shrink-0 border-l border-studio-border bg-studio-panel">
+      {/* Expandable Tool Drawer */}
+      {activeTab !== null && (
+        <aside className="flex w-72 shrink-0 flex-col border-r border-studio-border bg-studio-panel">
+          {/* Panel header */}
+          <div className="flex items-center justify-between border-b border-studio-border bg-studio-bg/50 px-3 py-1.5">
+            <span className="flex items-center gap-1.5 text-[11px] font-semibold text-sky-300">
+              {activeTab === "color" ? (
+                <>
+                  <SlidersHorizontal className="h-3.5 w-3.5" />
+                  Màu sắc (V0.2)
+                </>
+              ) : (
+                <>
+                  <UserRound className="h-3.5 w-3.5" />
+                  Nắn mặt (V0.3)
+                </>
+              )}
+            </span>
+            <button
+              type="button"
+              onClick={() => setActiveTab(null)}
+              title="Thu gọn bảng công cụ"
+              className="rounded p-0.5 text-studio-muted transition hover:bg-studio-border hover:text-white"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
 
-      {/* Pinned Real-time Histogram */}
-      {sidecar && activeTab === "color" && (
-        <div className="shrink-0 border-b border-studio-border bg-studio-panel/95 px-3 py-2">
-          <HistogramPanel />
-        </div>
-      )}
+          {/* Pinned Real-time Histogram */}
+          {sidecar && activeTab === "color" && (
+            <div className="shrink-0 border-b border-studio-border bg-studio-panel/95 px-2.5 py-2">
+              <HistogramPanel />
+            </div>
+          )}
 
-      {/* Scrollable controls */}
-      <div className="flex-1 space-y-3 overflow-y-auto p-3 text-xs">
+          {/* Scrollable controls */}
+          <div className="flex-1 space-y-2.5 overflow-y-auto p-2.5 text-xs">
         {!sidecar ? (
           <div className="rounded-lg border border-dashed border-studio-border p-4 text-center text-[11px] text-studio-muted">
             Mở và chọn một ảnh để bắt đầu chỉnh sửa.
@@ -1493,7 +1502,44 @@ export function Inspector({
             </div>
           )}
         </section>
-      </div>
-    </aside>
+          </div>
+        </aside>
+      )}
+
+      {/* Far-right vertical icon rail */}
+      <nav
+        aria-label="Thanh công cụ bên phải"
+        className="flex w-11 shrink-0 flex-col items-center gap-1.5 bg-studio-bg/90 py-2"
+      >
+        {railItems.map(({ key, label, icon: Icon }) => {
+          const isActive = activeTab === key;
+          return (
+            <button
+              key={key}
+              type="button"
+              onClick={() => handleTogglePanel(key)}
+              aria-label={label}
+              aria-pressed={isActive}
+              title={label}
+              className={`group relative flex h-8 w-8 items-center justify-center rounded-lg border transition ${
+                isActive
+                  ? "border-studio-accent/70 bg-studio-accent/20 text-sky-300 shadow"
+                  : "border-transparent text-studio-muted hover:border-studio-border hover:bg-studio-panel hover:text-white"
+              }`}
+            >
+              <Icon className="h-4 w-4" />
+              {/* Active side bar indicator */}
+              {isActive && (
+                <span className="absolute -right-[5px] top-1.5 bottom-1.5 w-[2.5px] rounded-full bg-sky-400" />
+              )}
+              {/* Instant hover tooltip floating to the left */}
+              <span className="pointer-events-none absolute right-full top-1/2 z-50 mr-2 -translate-y-1/2 whitespace-nowrap rounded-md border border-studio-border bg-zinc-900/95 px-2 py-1 text-[11px] font-medium text-white opacity-0 shadow-xl transition-opacity duration-150 group-hover:opacity-100">
+                {label}
+              </span>
+            </button>
+          );
+        })}
+      </nav>
+    </div>
   );
 }
