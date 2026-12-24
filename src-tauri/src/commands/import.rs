@@ -1,8 +1,7 @@
 use crate::core::cache::{
     compute_sha256_prefix, proxy_cache_key, proxy_path, thumbnail_path,
 };
-use crate::core::decoder::jpeg_png::JpegPngDecoder;
-use crate::core::decoder::{is_supported_extension, ImageDecoder};
+use crate::core::decoder::{decode_image_path, is_raw_extension, is_supported_extension};
 use crate::core::proxy::{
     compute_fit_dimensions, resize_image, write_jpeg_atomic, DEFAULT_PROXY_MAX_EDGE, THUMB_MAX_EDGE,
 };
@@ -86,9 +85,8 @@ fn process_image_entry(path: &Path, generate_default_proxy: bool) -> Result<Imag
         }
     }
 
-    // Single decode pass
-    let decoder = JpegPngDecoder;
-    let decoded = decoder.decode_full(&abs_path).map_err(|e| e.to_string())?;
+    // Single decode pass (supports JPEG, PNG, and RAW embedded previews)
+    let decoded = decode_image_path(&abs_path).map_err(|e| e.to_string())?;
 
     // Resize to proxy FIRST, then resize thumbnail from the smaller proxy (much faster than resizing 40MP twice!)
     if generate_default_proxy && !default_proxy.exists() {
@@ -127,7 +125,10 @@ pub async fn import_image(path: String) -> Result<ImageEntry, String> {
         return Err(format!("Không tìm thấy file ảnh: {path}"));
     }
     if !is_supported_extension(&pb) {
-        return Err("Chỉ hỗ trợ ảnh JPEG (.jpg/.jpeg) và PNG (.png) ở V0.1".to_string());
+        return Err(
+            "Chỉ hỗ trợ ảnh JPEG (.jpg/.jpeg), PNG (.png) và RAW (.cr2/.cr3/.arw/.nef/.nrw/.dng/.raf/.orf/.rw2/.pef/.srw/.iiq/.3fr)"
+                .to_string(),
+        );
     }
     // Single-image import pre-generates BOTH proxy_1280 and thumb_256 in 1 decode pass!
     tauri::async_runtime::spawn_blocking(move || process_image_entry(&pb, true))
@@ -266,18 +267,27 @@ pub async fn load_image_proxy(
             if let Some((w, h, o, f)) = read_fast_cached_meta(&abs_path, &sha256_prefix) {
                 (w, h, o, f, "srgb".to_string())
             } else {
-                let (w, h) = image::image_dimensions(&abs_path).unwrap_or((1, 1));
                 let ext = abs_path
                     .extension()
                     .and_then(|e| e.to_str())
                     .unwrap_or("")
                     .to_ascii_lowercase();
-                let fmt = if ext == "png" { "png" } else { "jpeg" }.to_string();
+                let (w, h) = if is_raw_extension(&abs_path) {
+                    image::image_dimensions(&proxy).unwrap_or((1, 1))
+                } else {
+                    image::image_dimensions(&abs_path).unwrap_or((1, 1))
+                };
+                let fmt = if ext == "png" {
+                    "png".to_string()
+                } else if is_raw_extension(&abs_path) {
+                    ext
+                } else {
+                    "jpeg".to_string()
+                };
                 (w, h, 1, fmt, "srgb".to_string())
             }
         } else {
-            let decoder = JpegPngDecoder;
-            let decoded = decoder.decode_full(&abs_path).map_err(|e| e.to_string())?;
+            let decoded = decode_image_path(&abs_path).map_err(|e| e.to_string())?;
 
             let proxy_img = if !proxy.exists() {
                 let p = resize_image(&decoded.image, target_edge).map_err(|e| e.to_string())?;

@@ -319,7 +319,7 @@ export default function App() {
       setStatus("Đang quét thư mục & tạo thumbnail...");
       const entries = await importFolderCmd(folder);
       if (entries.length === 0) {
-        setStatus("Không tìm thấy ảnh JPEG/PNG trong thư mục đã chọn.");
+        setStatus("Không tìm thấy ảnh JPEG/PNG/RAW trong thư mục đã chọn.");
       } else {
         addImages(entries, true);
       }

@@ -24,15 +24,45 @@ export function resolveLocalImageUrl(path: string, fallbackObjectUrl?: string): 
   return convertFileSrc(path);
 }
 
+export const RAW_EXTENSIONS = [
+  "cr2",
+  "cr3",
+  "arw",
+  "nef",
+  "nrw",
+  "dng",
+  "raf",
+  "orf",
+  "rw2",
+  "pef",
+  "srw",
+  "iiq",
+  "3fr",
+] as const;
+
+export function isRawFormat(format: string): boolean {
+  return RAW_EXTENSIONS.includes(format.toLowerCase() as (typeof RAW_EXTENSIONS)[number]);
+}
+
 export async function pickImageFile(): Promise<string | null> {
   if (!isTauriRuntime()) return null;
+  const rawExts = [...RAW_EXTENSIONS, ...RAW_EXTENSIONS.map((e) => e.toUpperCase())];
+  const stdExts = ["jpg", "jpeg", "png", "JPG", "JPEG", "PNG"];
   const selected = await open({
     multiple: false,
     directory: false,
     filters: [
       {
-        name: "Ảnh (JPEG / PNG)",
-        extensions: ["jpg", "jpeg", "png", "JPG", "JPEG", "PNG"],
+        name: "Ảnh (JPEG / PNG / RAW)",
+        extensions: [...stdExts, ...rawExts],
+      },
+      {
+        name: "Ảnh RAW",
+        extensions: rawExts,
+      },
+      {
+        name: "Ảnh JPEG / PNG",
+        extensions: stdExts,
       },
     ],
   });

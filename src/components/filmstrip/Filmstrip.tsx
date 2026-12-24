@@ -1,6 +1,6 @@
 import { FileJson2, Loader2 } from "lucide-react";
 import { useProjectStore } from "../../store/useProjectStore";
-import { resolveLocalImageUrl } from "../../utils/tauriBridge";
+import { isRawFormat, resolveLocalImageUrl } from "../../utils/tauriBridge";
 
 interface FilmstripProps {
   onSelectImage: (id: string, multi: boolean) => void;
@@ -29,7 +29,7 @@ export function Filmstrip({ onSelectImage }: FilmstripProps) {
             </>
           ) : (
             <span>
-              Danh sách ảnh trống — bấm &ldquo;Mở ảnh&rdquo; hoặc &ldquo;Mở thư mục&rdquo; để nạp JPEG/PNG.
+              Danh sách ảnh trống — bấm &ldquo;Mở ảnh&rdquo; hoặc &ldquo;Mở thư mục&rdquo; để nạp JPEG/PNG/RAW.
             </span>
           )}
         </div>
@@ -39,6 +39,7 @@ export function Filmstrip({ onSelectImage }: FilmstripProps) {
             const isActive = img.id === activeId;
             const isSelected = selectedIds.includes(img.id);
             const src = resolveLocalImageUrl(img.thumbPath, img.objectUrl);
+            const raw = isRawFormat(img.format);
             return (
               <button
                 key={img.id}
@@ -60,6 +61,14 @@ export function Filmstrip({ onSelectImage }: FilmstripProps) {
                     className="h-full w-full object-cover"
                     draggable={false}
                   />
+                  {raw && (
+                    <span
+                      title={`File RAW (${img.format.toUpperCase()})`}
+                      className="absolute left-1 top-1 rounded bg-amber-500/90 px-1 py-0.5 text-[8px] font-bold tracking-wide text-zinc-950 shadow"
+                    >
+                      {img.format.toUpperCase()}
+                    </span>
+                  )}
                   {img.hasSidecar && (
                     <span
                       title="Đã có file sidecar .qaretouch.json"

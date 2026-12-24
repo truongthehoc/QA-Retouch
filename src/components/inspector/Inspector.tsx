@@ -1504,6 +1504,10 @@ export function Inspector({
 
             {activeImage && (
               <div className="grid grid-cols-[84px_1fr] gap-y-1.5 border-t border-studio-border/80 pt-2.5 text-[10px]">
+                <span className="text-studio-muted">Định dạng</span>
+                <span className="font-semibold uppercase text-amber-300">
+                  {activeImage.format}
+                </span>
                 <span className="text-studio-muted">Ảnh gốc</span>
                 <span>
                   {activeImage.width} × {activeImage.height}
