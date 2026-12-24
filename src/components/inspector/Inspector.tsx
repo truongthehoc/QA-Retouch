@@ -48,7 +48,72 @@ interface InspectorProps {
   onToggleForceCpu: (enabled: boolean) => void;
 }
 
-type InspectorTab = "color" | "reshape";
+type InspectorTab = "color" | "reshape" | "info";
+type ColorSectionKey =
+  | "light"
+  | "color"
+  | "curves"
+  | "hsl"
+  | "colorGrading"
+  | "detail"
+  | "optics"
+  | "effects"
+  | "calibration"
+  | "lut";
+
+function AccordionSection({
+  title,
+  isOpen,
+  onToggle,
+  modified = false,
+  onReset,
+  children,
+}: {
+  title: string;
+  isOpen: boolean;
+  onToggle: () => void;
+  modified?: boolean;
+  onReset?: () => void;
+  children: React.ReactNode;
+}) {
+  return (
+    <section className="border-b border-studio-border/80">
+      <div className="flex items-center justify-between px-1 py-1.5">
+        <button
+          type="button"
+          onClick={onToggle}
+          className="flex flex-1 items-center gap-1.5 text-left text-[11px] font-semibold text-studio-text/95 transition hover:text-white"
+        >
+          {isOpen ? (
+            <ChevronDown className="h-3.5 w-3.5 shrink-0 text-studio-muted" />
+          ) : (
+            <ChevronRight className="h-3.5 w-3.5 shrink-0 text-studio-muted" />
+          )}
+          <span>{title}</span>
+          {modified && (
+            <span
+              title="Có thông số đã chỉnh sửa"
+              className="h-1.5 w-1.5 shrink-0 rounded-full bg-sky-400"
+            />
+          )}
+        </button>
+        {onReset && (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              onReset();
+            }}
+            className="rounded px-1.5 py-0.5 text-[10px] text-studio-muted transition hover:bg-studio-border hover:text-white"
+          >
+            Reset
+          </button>
+        )}
+      </div>
+      {isOpen && <div className="space-y-2 pb-2.5 pl-1 pr-1">{children}</div>}
+    </section>
+  );
+}
 
 export function Inspector({
   onSaveSidecar,
@@ -96,11 +161,26 @@ export function Inspector({
   const resetView = useEditStore((s) => s.resetView);
 
   const [activeTab, setActiveTab] = useState<InspectorTab | null>("color");
+  const [openSections, setOpenSections] = useState<Record<ColorSectionKey, boolean>>({
+    light: true,
+    color: true,
+    curves: false,
+    hsl: false,
+    colorGrading: false,
+    detail: false,
+    optics: false,
+    effects: false,
+    calibration: false,
+    lut: false,
+  });
   const [activeHslBand, setActiveHslBand] = useState<HslBandKey>("orange");
   const [activeCgZone, setActiveCgZone] = useState<"shadows" | "midtones" | "highlights">("midtones");
   const [activeCurveChannel, setActiveCurveChannel] = useState<CurveChannel>("master");
-  const [showMeta, setShowMeta] = useState(false);
   const [showJson, setShowJson] = useState(false);
+
+  const toggleSection = (key: ColorSectionKey) => {
+    setOpenSections((prev) => ({ ...prev, [key]: !prev[key] }));
+  };
 
   const activeImage = images.find((i) => i.id === activeId) ?? null;
   const color = sidecar?.color ?? null;
@@ -131,9 +211,81 @@ export function Inspector({
   const hslGradients = getHslBandGradients(activeHslBandObj.centerDeg);
 
   const railItems: { key: InspectorTab; label: string; icon: typeof SlidersHorizontal }[] = [
-    { key: "color", label: "Màu sắc (V0.2)", icon: SlidersHorizontal },
-    { key: "reshape", label: "Nắn mặt (V0.3)", icon: UserRound },
+    { key: "color", label: "Chỉnh sửa (Edit)", icon: SlidersHorizontal },
+    { key: "reshape", label: "Nắn mặt (Reshape)", icon: UserRound },
   ];
+
+  const isLightModified = Boolean(
+    color &&
+      (Math.abs(color.basic.exposure) > 0.005 ||
+        Math.abs(color.basic.contrast) > 0.005 ||
+        Math.abs(color.basic.highlights) > 0.005 ||
+        Math.abs(color.basic.shadows) > 0.005)
+  );
+  const isColorModified = Boolean(
+    color &&
+      (Math.abs(color.whiteBalance.temperature) > 0.005 ||
+        Math.abs(color.whiteBalance.tint) > 0.005 ||
+        Math.abs(color.presence?.vibrance ?? 0) > 0.005 ||
+        Math.abs(color.presence?.saturation ?? 0) > 0.005 ||
+        Math.abs(color.presence?.dehaze ?? 0) > 0.005)
+  );
+  const isCurvesModified = Boolean(
+    color &&
+      (["master", "red", "green", "blue"] as CurveChannel[]).some((ch) => {
+        const pts = color.curves[ch];
+        return (
+          pts.length !== 2 ||
+          pts[0][0] !== 0 ||
+          pts[0][1] !== 0 ||
+          pts[1][0] !== 1 ||
+          pts[1][1] !== 1
+        );
+      })
+  );
+  const isHslModified = Boolean(
+    color &&
+      HSL_BANDS.some((b) => {
+        const v = color.hsl[b.key];
+        return Math.abs(v.hue) > 0.005 || Math.abs(v.sat) > 0.005 || Math.abs(v.lum) > 0.005;
+      })
+  );
+  const isColorGradingModified = Boolean(
+    color?.colorGrading &&
+      (["shadows", "midtones", "highlights"] as const).some((z) => {
+        const w = color.colorGrading![z];
+        return w.sat > 0.005 || Math.abs(w.lum) > 0.005;
+      })
+  );
+  const isDetailModified = Boolean(
+    color &&
+      (Math.abs(color.detail?.clarity ?? 0) > 0.005 ||
+        Math.abs(color.detail?.sharpen ?? 0) > 0.005 ||
+        Math.abs(color.detail?.noiseReduction ?? 0) > 0.005)
+  );
+  const isOpticsModified = Boolean(
+    color &&
+      (Math.abs(color.lens?.distortion ?? 0) > 0.005 ||
+        Math.abs(color.lens?.chromaticAberration ?? 0) > 0.005 ||
+        Math.abs(color.lens?.vignette ?? 0) > 0.005)
+  );
+  const isEffectsModified = Boolean(
+    color &&
+      (Math.abs(color.effects?.grainAmount ?? 0) > 0.005 ||
+        Math.abs(color.effects?.glow ?? 0) > 0.005 ||
+        Math.abs(color.effects?.fade ?? 0) > 0.005)
+  );
+  const isCalibrationModified = Boolean(
+    color?.calibration &&
+      (Math.abs(color.calibration.shadowTint) > 0.005 ||
+        Math.abs(color.calibration.redHue) > 0.005 ||
+        Math.abs(color.calibration.redSat) > 0.005 ||
+        Math.abs(color.calibration.greenHue) > 0.005 ||
+        Math.abs(color.calibration.greenSat) > 0.005 ||
+        Math.abs(color.calibration.blueHue) > 0.005 ||
+        Math.abs(color.calibration.blueSat) > 0.005)
+  );
+  const isLutModified = Boolean(color?.lut.filePath && color.lut.intensity > 0);
 
   const handleTogglePanel = (tab: InspectorTab) => {
     setActiveTab((prev) => (prev === tab ? null : tab));
@@ -145,17 +297,22 @@ export function Inspector({
       {activeTab !== null && (
         <aside className="flex w-72 shrink-0 flex-col border-r border-studio-border bg-studio-panel">
           {/* Panel header */}
-          <div className="flex items-center justify-between border-b border-studio-border bg-studio-bg/50 px-3 py-1.5">
+          <div className="flex h-10 shrink-0 items-center justify-between border-b border-studio-border bg-studio-bg/50 px-3">
             <span className="flex items-center gap-1.5 text-[11px] font-semibold text-sky-300">
               {activeTab === "color" ? (
                 <>
                   <SlidersHorizontal className="h-3.5 w-3.5" />
-                  Màu sắc (V0.2)
+                  Chỉnh sửa (Edit)
+                </>
+              ) : activeTab === "reshape" ? (
+                <>
+                  <UserRound className="h-3.5 w-3.5" />
+                  Nắn mặt (Reshape)
                 </>
               ) : (
                 <>
-                  <UserRound className="h-3.5 w-3.5" />
-                  Nắn mặt (V0.3)
+                  <FileJson2 className="h-3.5 w-3.5" />
+                  Metadata &amp; Sidecar
                 </>
               )}
             </span>
@@ -183,9 +340,9 @@ export function Inspector({
             Mở và chọn một ảnh để bắt đầu chỉnh sửa.
           </div>
         ) : activeTab === "color" && color ? (
-          <>
+          <div className="space-y-1.5">
             {/* Color Header Row */}
-            <div className="flex items-center justify-between">
+            <div className="flex items-center justify-between pb-1">
               <button
                 type="button"
                 onClick={() =>
@@ -211,86 +368,19 @@ export function Inspector({
               </button>
             </div>
 
-            {/* Batch Sync Bar */}
-            <section className="flex items-center gap-1.5">
-              <button
-                type="button"
-                onClick={onOpenBatchSync}
-                disabled={targetSyncCount === 0}
-                className="flex flex-1 items-center justify-center gap-1.5 rounded-lg border border-studio-accent/60 bg-studio-accent/15 px-2.5 py-1.5 text-[11px] font-medium text-sky-200 transition hover:bg-studio-accent/25 disabled:cursor-not-allowed disabled:opacity-40"
-              >
-                <Copy className="h-3.5 w-3.5" />
-                Batch Sync ({targetSyncCount} ảnh đích)
-              </button>
-              {lastBatchSyncBackups && lastBatchSyncBackups.length > 0 && (
-                <button
-                  type="button"
-                  onClick={onUndoBatchSync}
-                  className="flex items-center gap-1 rounded-lg border border-amber-500/50 bg-amber-500/15 px-2 py-1.5 text-[11px] font-medium text-amber-200 hover:bg-amber-500/25"
-                  title="Hoàn tác lần Batch Sync gần nhất"
-                >
-                  <Undo2 className="h-3.5 w-3.5" />
-                </button>
-              )}
-            </section>
-
             {/* Smart Auto-Analysis Suggestions */}
-            <AutoSuggestionsCard />
+            <div className="pb-1">
+              <AutoSuggestionsCard />
+            </div>
 
-            {/* White Balance */}
-            <section className="space-y-2 rounded-lg border border-studio-border bg-studio-elevated/50 p-2.5">
-              <div className="flex items-center justify-between">
-                <span className="text-[11px] font-semibold">White Balance</span>
-                <button
-                  type="button"
-                  onClick={() => resetColorGroup("whiteBalance")}
-                  className="text-[10px] text-studio-muted hover:text-white"
-                >
-                  Reset
-                </button>
-              </div>
-              <StudioSlider
-                label="Temperature (Nhiệt độ)"
-                value={color.whiteBalance.temperature}
-                min={-1}
-                max={1}
-                step={0.01}
-                trackGradient="linear-gradient(to right, #2563eb, #60a5fa 28%, #e4e4e7 50%, #fbbf24 72%, #f97316)"
-                onInteractionStart={pushUndoSnapshot}
-                onChange={(v) =>
-                  updateColor((c) => {
-                    c.whiteBalance.temperature = v;
-                  })
-                }
-              />
-              <StudioSlider
-                label="Tint (Ám xanh / hồng)"
-                value={color.whiteBalance.tint}
-                min={-1}
-                max={1}
-                step={0.01}
-                trackGradient="linear-gradient(to right, #10b981, #6ee7b7 28%, #e4e4e7 50%, #f0abfc 72%, #d946ef)"
-                onInteractionStart={pushUndoSnapshot}
-                onChange={(v) =>
-                  updateColor((c) => {
-                    c.whiteBalance.tint = v;
-                  })
-                }
-              />
-            </section>
-
-            {/* Basic Color */}
-            <section className="space-y-2 rounded-lg border border-studio-border bg-studio-elevated/50 p-2.5">
-              <div className="flex items-center justify-between">
-                <span className="text-[11px] font-semibold">Basic (Linear + Roll-off)</span>
-                <button
-                  type="button"
-                  onClick={() => resetColorGroup("basic")}
-                  className="text-[10px] text-studio-muted hover:text-white"
-                >
-                  Reset
-                </button>
-              </div>
+            {/* Light (Ánh sáng) */}
+            <AccordionSection
+              title="Light (Ánh sáng)"
+              isOpen={openSections.light}
+              onToggle={() => toggleSection("light")}
+              modified={isLightModified}
+              onReset={() => resetColorGroup("basic")}
+            >
               <StudioSlider
                 label="Exposure (EV)"
                 value={color.basic.exposure}
@@ -348,226 +438,256 @@ export function Inspector({
                   })
                 }
               />
-            </section>
+            </AccordionSection>
 
-            {/* Màu sắc & Độ trong (Presence) */}
-            <section className="space-y-2 rounded-lg border border-studio-border bg-studio-elevated/50 p-2.5">
-              <div className="flex items-center justify-between">
-                <span className="text-[11px] font-semibold">Màu sắc &amp; Độ trong</span>
-                <button
-                  type="button"
-                  onClick={() => resetColorGroup("presence")}
-                  className="text-[10px] text-studio-muted hover:text-white"
-                >
-                  Reset
-                </button>
+            {/* Color (White Balance + Presence) */}
+            <AccordionSection
+              title="Color (Màu sắc)"
+              isOpen={openSections.color}
+              onToggle={() => toggleSection("color")}
+              modified={isColorModified}
+              onReset={() => {
+                resetColorGroup("whiteBalance");
+                resetColorGroup("presence");
+              }}
+            >
+              <StudioSlider
+                label="Temperature (Nhiệt độ)"
+                value={color.whiteBalance.temperature}
+                min={-1}
+                max={1}
+                step={0.01}
+                trackGradient="linear-gradient(to right, #2563eb, #60a5fa 28%, #e4e4e7 50%, #fbbf24 72%, #f97316)"
+                onInteractionStart={pushUndoSnapshot}
+                onChange={(v) =>
+                  updateColor((c) => {
+                    c.whiteBalance.temperature = v;
+                  })
+                }
+              />
+              <StudioSlider
+                label="Tint (Ám xanh / hồng)"
+                value={color.whiteBalance.tint}
+                min={-1}
+                max={1}
+                step={0.01}
+                trackGradient="linear-gradient(to right, #10b981, #6ee7b7 28%, #e4e4e7 50%, #f0abfc 72%, #d946ef)"
+                onInteractionStart={pushUndoSnapshot}
+                onChange={(v) =>
+                  updateColor((c) => {
+                    c.whiteBalance.tint = v;
+                  })
+                }
+              />
+              <div className="space-y-2 border-t border-studio-border/50 pt-2">
+                <StudioSlider
+                  label="Vibrance (Rực rỡ tự nhiên)"
+                  value={color.presence?.vibrance ?? 0}
+                  min={-1}
+                  max={1}
+                  step={0.01}
+                  trackGradient="linear-gradient(to right, #52525b, #94a3b8 32%, #38bdf8 62%, #a855f7 82%, #f43f5e)"
+                  onInteractionStart={pushUndoSnapshot}
+                  onChange={(v) =>
+                    updateColor((c) => {
+                      c.presence = {
+                        ...createDefaultPresence(),
+                        ...(c.presence ?? {}),
+                        vibrance: v,
+                      };
+                    })
+                  }
+                />
+                <StudioSlider
+                  label="Saturation (Bão hòa màu)"
+                  value={color.presence?.saturation ?? 0}
+                  min={-1}
+                  max={1}
+                  step={0.01}
+                  trackGradient="linear-gradient(to right, #52525b, #a1a1aa 35%, #22c55e 58%, #eab308 78%, #ef4444)"
+                  onInteractionStart={pushUndoSnapshot}
+                  onChange={(v) =>
+                    updateColor((c) => {
+                      c.presence = {
+                        ...createDefaultPresence(),
+                        ...(c.presence ?? {}),
+                        saturation: v,
+                      };
+                    })
+                  }
+                />
+                <StudioSlider
+                  label="Dehaze (Khử sương mù)"
+                  value={color.presence?.dehaze ?? 0}
+                  min={-1}
+                  max={1}
+                  step={0.01}
+                  trackGradient="linear-gradient(to right, #d4d4d8, #94a3b8 45%, #334155 75%, #0f172a)"
+                  onInteractionStart={pushUndoSnapshot}
+                  onChange={(v) =>
+                    updateColor((c) => {
+                      c.presence = {
+                        ...createDefaultPresence(),
+                        ...(c.presence ?? {}),
+                        dehaze: v,
+                      };
+                    })
+                  }
+                />
               </div>
-              <StudioSlider
-                label="Vibrance (Rực rỡ tự nhiên)"
-                value={color.presence?.vibrance ?? 0}
-                min={-1}
-                max={1}
-                step={0.01}
-                trackGradient="linear-gradient(to right, #52525b, #94a3b8 32%, #38bdf8 62%, #a855f7 82%, #f43f5e)"
-                onInteractionStart={pushUndoSnapshot}
-                onChange={(v) =>
-                  updateColor((c) => {
-                    c.presence = {
-                      ...createDefaultPresence(),
-                      ...(c.presence ?? {}),
-                      vibrance: v,
-                    };
-                  })
-                }
-              />
-              <StudioSlider
-                label="Saturation (Bão hòa màu)"
-                value={color.presence?.saturation ?? 0}
-                min={-1}
-                max={1}
-                step={0.01}
-                trackGradient="linear-gradient(to right, #52525b, #a1a1aa 35%, #22c55e 58%, #eab308 78%, #ef4444)"
-                onInteractionStart={pushUndoSnapshot}
-                onChange={(v) =>
-                  updateColor((c) => {
-                    c.presence = {
-                      ...createDefaultPresence(),
-                      ...(c.presence ?? {}),
-                      saturation: v,
-                    };
-                  })
-                }
-              />
-              <StudioSlider
-                label="Dehaze (Khử sương mù)"
-                value={color.presence?.dehaze ?? 0}
-                min={-1}
-                max={1}
-                step={0.01}
-                trackGradient="linear-gradient(to right, #d4d4d8, #94a3b8 45%, #334155 75%, #0f172a)"
-                onInteractionStart={pushUndoSnapshot}
-                onChange={(v) =>
-                  updateColor((c) => {
-                    c.presence = {
-                      ...createDefaultPresence(),
-                      ...(c.presence ?? {}),
-                      dehaze: v,
-                    };
-                  })
-                }
-              />
-            </section>
+            </AccordionSection>
 
-            {/* Chi tiết (Detail) */}
-            <section className="space-y-2 rounded-lg border border-studio-border bg-studio-elevated/50 p-2.5">
-              <div className="flex items-center justify-between">
-                <span className="text-[11px] font-semibold">Chi tiết (Detail)</span>
-                <button
-                  type="button"
-                  onClick={() => resetColorGroup("detail")}
-                  className="text-[10px] text-studio-muted hover:text-white"
-                >
-                  Reset
-                </button>
-              </div>
+            {/* Effects (Hiệu ứng) */}
+            <AccordionSection
+              title="Effects (Hiệu ứng)"
+              isOpen={openSections.effects}
+              onToggle={() => toggleSection("effects")}
+              modified={isEffectsModified}
+              onReset={() => resetColorGroup("effects")}
+            >
               <StudioSlider
-                label="Clarity (Rõ nét cục bộ)"
-                value={color.detail?.clarity ?? 0}
-                min={-1}
-                max={1}
-                step={0.01}
-                trackGradient="linear-gradient(to right, #71717a, #9ca3af 38%, #0ea5e9 70%, #f8fafc)"
-                onInteractionStart={pushUndoSnapshot}
-                onChange={(v) =>
-                  updateColor((c) => {
-                    c.detail = {
-                      ...createDefaultDetail(),
-                      ...(c.detail ?? {}),
-                      clarity: v,
-                    };
-                  })
-                }
-              />
-              <StudioSlider
-                label="Sharpen (Độ sắc nét)"
-                value={color.detail?.sharpen ?? 0}
+                label="Grain Amount (Hạt film)"
+                value={color.effects?.grainAmount ?? 0}
                 min={0}
                 max={1}
                 step={0.01}
                 defaultValue={0}
-                trackGradient="linear-gradient(to right, #3f3f46, #38bdf8 55%, #f8fafc)"
+                trackGradient="linear-gradient(to right, #27272a, #71717a 55%, #e4e4e7)"
                 onInteractionStart={pushUndoSnapshot}
                 onChange={(v) =>
                   updateColor((c) => {
-                    c.detail = {
-                      ...createDefaultDetail(),
-                      ...(c.detail ?? {}),
-                      sharpen: v,
+                    c.effects = {
+                      ...createDefaultEffects(),
+                      ...(c.effects ?? {}),
+                      grainAmount: v,
                     };
                   })
                 }
               />
               <StudioSlider
-                label="Khử nhiễu (Noise Reduction)"
-                value={color.detail?.noiseReduction ?? 0}
+                label="Grain Size (Kích thước hạt)"
+                value={color.effects?.grainSize ?? 0.35}
                 min={0}
                 max={1}
                 step={0.01}
-                defaultValue={0}
-                trackGradient="linear-gradient(to right, #3f3f46, #14b8a6 55%, #99f6e4)"
+                defaultValue={0.35}
+                trackGradient="linear-gradient(to right, #3f3f46, #a1a1aa 60%, #f4f4f5)"
                 onInteractionStart={pushUndoSnapshot}
                 onChange={(v) =>
                   updateColor((c) => {
-                    c.detail = {
-                      ...createDefaultDetail(),
-                      ...(c.detail ?? {}),
-                      noiseReduction: v,
+                    c.effects = {
+                      ...createDefaultEffects(),
+                      ...(c.effects ?? {}),
+                      grainSize: v,
                     };
                   })
                 }
               />
-            </section>
-
-            {/* Ống kính / Độ méo len (Lens Corrections) */}
-            <section className="space-y-2 rounded-lg border border-studio-border bg-studio-elevated/50 p-2.5">
-              <div className="flex items-center justify-between">
-                <span className="text-[11px] font-semibold">Ống kính (Lens)</span>
-                <button
-                  type="button"
-                  onClick={() => resetColorGroup("lens")}
-                  className="text-[10px] text-studio-muted hover:text-white"
-                >
-                  Reset
-                </button>
+              <StudioSlider
+                label="Grain Roughness (Độ thô hạt)"
+                value={color.effects?.grainRoughness ?? 0.5}
+                min={0}
+                max={1}
+                step={0.01}
+                defaultValue={0.5}
+                trackGradient="linear-gradient(to right, #3f3f46, #94a3b8 55%, #e2e8f0)"
+                onInteractionStart={pushUndoSnapshot}
+                onChange={(v) =>
+                  updateColor((c) => {
+                    c.effects = {
+                      ...createDefaultEffects(),
+                      ...(c.effects ?? {}),
+                      grainRoughness: v,
+                    };
+                  })
+                }
+              />
+              <div className="space-y-2 border-t border-studio-border/50 pt-2">
+                <StudioSlider
+                  label="Orton Glow (Ánh sương)"
+                  value={color.effects?.glow ?? 0}
+                  min={0}
+                  max={1}
+                  step={0.01}
+                  defaultValue={0}
+                  trackGradient="linear-gradient(to right, #3f3f46, #fde68a 60%, #fffbeb)"
+                  onInteractionStart={pushUndoSnapshot}
+                  onChange={(v) =>
+                    updateColor((c) => {
+                      c.effects = {
+                        ...createDefaultEffects(),
+                        ...(c.effects ?? {}),
+                        glow: v,
+                      };
+                    })
+                  }
+                />
+                <StudioSlider
+                  label="Fade (Mờ film / Lift Blacks)"
+                  value={color.effects?.fade ?? 0}
+                  min={0}
+                  max={1}
+                  step={0.01}
+                  defaultValue={0}
+                  trackGradient="linear-gradient(to right, #09090b, #52525b 50%, #a1a1aa)"
+                  onInteractionStart={pushUndoSnapshot}
+                  onChange={(v) =>
+                    updateColor((c) => {
+                      c.effects = {
+                        ...createDefaultEffects(),
+                        ...(c.effects ?? {}),
+                        fade: v,
+                      };
+                    })
+                  }
+                />
               </div>
-              <StudioSlider
-                label="Độ méo len (Distortion)"
-                value={color.lens?.distortion ?? 0}
-                min={-1}
-                max={1}
-                step={0.01}
-                trackGradient="linear-gradient(to right, #6366f1, #818cf8 25%, #e4e4e7 50%, #fb923c 75%, #ea580c)"
-                onInteractionStart={pushUndoSnapshot}
-                onChange={(v) =>
-                  updateColor((c) => {
-                    c.lens = {
-                      ...createDefaultLens(),
-                      ...(c.lens ?? {}),
-                      distortion: v,
-                    };
-                  })
-                }
-              />
-              <StudioSlider
-                label="Viền màu (Chromatic Aberration)"
-                value={color.lens?.chromaticAberration ?? 0}
-                min={-1}
-                max={1}
-                step={0.01}
-                trackGradient="linear-gradient(to right, #06b6d4, #67e8f9 25%, #e4e4e7 50%, #f472b6 75%, #e11d48)"
-                onInteractionStart={pushUndoSnapshot}
-                onChange={(v) =>
-                  updateColor((c) => {
-                    c.lens = {
-                      ...createDefaultLens(),
-                      ...(c.lens ?? {}),
-                      chromaticAberration: v,
-                    };
-                  })
-                }
-              />
-              <StudioSlider
-                label="Vignette (Tối / sáng góc)"
-                value={color.lens?.vignette ?? 0}
-                min={-1}
-                max={1}
-                step={0.01}
-                trackGradient="linear-gradient(to right, #09090b, #3f3f46 35%, #a1a1aa 65%, #f4f4f5)"
-                onInteractionStart={pushUndoSnapshot}
-                onChange={(v) =>
-                  updateColor((c) => {
-                    c.lens = {
-                      ...createDefaultLens(),
-                      ...(c.lens ?? {}),
-                      vignette: v,
-                    };
-                  })
-                }
-              />
-            </section>
+            </AccordionSection>
 
-            {/* HSL 8 bands */}
-            <section className="space-y-2 rounded-lg border border-studio-border bg-studio-elevated/50 p-2.5">
-              <div className="flex items-center justify-between">
-                <span className="text-[11px] font-semibold">HSL (8 dải màu)</span>
-                <button
-                  type="button"
-                  onClick={() => resetColorGroup("hsl")}
-                  className="text-[10px] text-studio-muted hover:text-white"
-                >
-                  Reset
-                </button>
+            {/* Curve (Tone Curve) */}
+            <AccordionSection
+              title="Curve (Đường cong)"
+              isOpen={openSections.curves}
+              onToggle={() => toggleSection("curves")}
+              modified={isCurvesModified}
+              onReset={() => resetColorGroup("curves")}
+            >
+              <div className="grid grid-cols-4 gap-1">
+                {(["master", "red", "green", "blue"] as CurveChannel[]).map((ch) => (
+                  <button
+                    key={ch}
+                    type="button"
+                    onClick={() => setActiveCurveChannel(ch)}
+                    className={`rounded border py-1 text-[10px] font-medium capitalize transition ${
+                      activeCurveChannel === ch
+                        ? "border-studio-accent bg-studio-accent/20 text-white"
+                        : "border-studio-border bg-studio-bg text-studio-muted hover:text-white"
+                    }`}
+                  >
+                    {ch === "master" ? "RGB" : ch[0].toUpperCase()}
+                  </button>
+                ))}
               </div>
+              <CurveEditor
+                channel={activeCurveChannel}
+                points={color.curves[activeCurveChannel]}
+                onInteractionStart={pushUndoSnapshot}
+                onChange={(pts) =>
+                  updateColor((c) => {
+                    c.curves[activeCurveChannel] = pts;
+                  })
+                }
+              />
+            </AccordionSection>
+
+            {/* Color Mixer (HSL 8 bands) */}
+            <AccordionSection
+              title="Color Mixer (HSL)"
+              isOpen={openSections.hsl}
+              onToggle={() => toggleSection("hsl")}
+              modified={isHslModified}
+              onReset={() => resetColorGroup("hsl")}
+            >
               <div className="grid grid-cols-8 gap-1">
                 {HSL_BANDS.map((band) => {
                   const active = band.key === activeHslBand;
@@ -643,7 +763,7 @@ export function Inspector({
                   }
                 />
               </div>
-            </section>
+            </AccordionSection>
 
             {/* Color Grading (3-Way) */}
             {(() => {
@@ -658,19 +778,13 @@ export function Inspector({
                 wheel.hue
               )}, 90%, 55%))`;
               return (
-                <section className="space-y-2 rounded-lg border border-studio-border bg-studio-elevated/50 p-2.5">
-                  <div className="flex items-center justify-between">
-                    <span className="text-[11px] font-semibold">Color Grading (3-Way)</span>
-                    <button
-                      type="button"
-                      onClick={() => resetColorGroup("colorGrading")}
-                      className="text-[10px] text-studio-muted hover:text-white"
-                    >
-                      Reset
-                    </button>
-                  </div>
-
-                  {/* Zone Switcher */}
+                <AccordionSection
+                  title="Color Grading (3-Way)"
+                  isOpen={openSections.colorGrading}
+                  onToggle={() => toggleSection("colorGrading")}
+                  modified={isColorGradingModified}
+                  onReset={() => resetColorGroup("colorGrading")}
+                >
                   <div className="grid grid-cols-3 gap-1">
                     {zones.map((z) => {
                       const zVal = cg[z.key];
@@ -684,7 +798,7 @@ export function Inspector({
                           className={`relative flex items-center justify-center gap-1 rounded border py-1 text-[10px] font-medium transition ${
                             active
                               ? "border-studio-accent bg-studio-accent/20 text-white"
-                              : "border-studio-border bg-studio-panel text-studio-muted hover:text-white"
+                              : "border-studio-border bg-studio-bg text-studio-muted hover:text-white"
                           }`}
                         >
                           {modified && (
@@ -704,7 +818,6 @@ export function Inspector({
                     })}
                   </div>
 
-                  {/* Interactive Color Wheel */}
                   <ColorWheel
                     hue={wheel.hue}
                     sat={wheel.sat}
@@ -726,7 +839,6 @@ export function Inspector({
                     }
                   />
 
-                  {/* Active zone Hue / Sat / Lum sliders */}
                   <div className="space-y-2 pt-0.5">
                     <StudioSlider
                       label="Hue"
@@ -782,8 +894,7 @@ export function Inspector({
                     />
                   </div>
 
-                  {/* Global Blending & Balance */}
-                  <div className="space-y-2 border-t border-studio-border/60 pt-2">
+                  <div className="space-y-2 border-t border-studio-border/50 pt-2">
                     <StudioSlider
                       label="Blending"
                       value={cg.blending}
@@ -819,230 +930,148 @@ export function Inspector({
                       }
                     />
                   </div>
-                </section>
+                </AccordionSection>
               );
             })()}
 
-            {/* Curves */}
-            <section className="space-y-2 rounded-lg border border-studio-border bg-studio-elevated/50 p-2.5">
-              <div className="flex items-center justify-between">
-                <span className="text-[11px] font-semibold">Curves (1D LUT 256×1)</span>
-                <button
-                  type="button"
-                  onClick={() => resetColorGroup("curves")}
-                  className="text-[10px] text-studio-muted hover:text-white"
-                >
-                  Reset
-                </button>
-              </div>
-              <div className="grid grid-cols-4 gap-1">
-                {(["master", "red", "green", "blue"] as CurveChannel[]).map((ch) => (
-                  <button
-                    key={ch}
-                    type="button"
-                    onClick={() => setActiveCurveChannel(ch)}
-                    className={`rounded border py-1 text-[10px] font-medium capitalize transition ${
-                      activeCurveChannel === ch
-                        ? "border-studio-accent bg-studio-accent/20 text-white"
-                        : "border-studio-border bg-studio-panel text-studio-muted hover:text-white"
-                    }`}
-                  >
-                    {ch === "master" ? "RGB" : ch[0].toUpperCase()}
-                  </button>
-                ))}
-              </div>
-              <CurveEditor
-                channel={activeCurveChannel}
-                points={color.curves[activeCurveChannel]}
-                onInteractionStart={pushUndoSnapshot}
-                onChange={(pts) =>
-                  updateColor((c) => {
-                    c.curves[activeCurveChannel] = pts;
-                  })
-                }
-              />
-            </section>
-
-            {/* 3D LUT */}
-            <section className="space-y-2 rounded-lg border border-studio-border bg-studio-elevated/50 p-2.5">
-              <div className="flex items-center justify-between">
-                <span className="text-[11px] font-semibold">3D LUT (.cube)</span>
-                <button
-                  type="button"
-                  onClick={() => resetColorGroup("lut")}
-                  className="text-[10px] text-studio-muted hover:text-white"
-                >
-                  Reset
-                </button>
-              </div>
-              <div className="flex items-center gap-1.5">
-                <button
-                  type="button"
-                  onClick={onLoadLutFile}
-                  className="flex flex-1 items-center justify-center gap-1.5 rounded-md border border-studio-border bg-studio-panel px-2 py-1.5 text-[11px] hover:bg-studio-border"
-                >
-                  <FolderOpen className="h-3.5 w-3.5 text-sky-400" />
-                  Nạp file .cube
-                </button>
-                {loadedLut && (
-                  <button
-                    type="button"
-                    onClick={() => resetColorGroup("lut")}
-                    className="rounded-md border border-studio-border bg-studio-panel p-1.5 text-studio-muted hover:text-white"
-                  >
-                    <X className="h-3.5 w-3.5" />
-                  </button>
-                )}
-              </div>
-              {color.lut.filePath && (
-                <div
-                  className="truncate rounded bg-studio-bg px-2 py-1 font-mono text-[10px] text-sky-300"
-                  title={color.lut.filePath}
-                >
-                  {loadedLut?.title || color.lut.filePath.split(/[/\\]/).pop()}
-                  {loadedLut ? ` (${loadedLut.size}³)` : ""}
-                </div>
-              )}
+            {/* Detail (Chi tiết) */}
+            <AccordionSection
+              title="Detail (Chi tiết)"
+              isOpen={openSections.detail}
+              onToggle={() => toggleSection("detail")}
+              modified={isDetailModified}
+              onReset={() => resetColorGroup("detail")}
+            >
               <StudioSlider
-                label="Intensity"
-                value={color.lut.intensity}
-                min={0}
+                label="Clarity (Rõ nét cục bộ)"
+                value={color.detail?.clarity ?? 0}
+                min={-1}
                 max={1}
                 step={0.01}
-                trackGradient="linear-gradient(to right, #3f3f46, #38bdf8 55%, #818cf8)"
+                trackGradient="linear-gradient(to right, #71717a, #9ca3af 38%, #0ea5e9 70%, #f8fafc)"
                 onInteractionStart={pushUndoSnapshot}
                 onChange={(v) =>
                   updateColor((c) => {
-                    c.lut.intensity = v;
-                    if (c.lut.filePath) c.lut.enabled = v > 0;
+                    c.detail = {
+                      ...createDefaultDetail(),
+                      ...(c.detail ?? {}),
+                      clarity: v,
+                    };
                   })
                 }
               />
-            </section>
-
-            {/* Effects (Hiệu ứng: Film Grain, Orton Glow, Fade) */}
-            <section className="space-y-2 rounded-lg border border-studio-border bg-studio-elevated/50 p-2.5">
-              <div className="flex items-center justify-between">
-                <span className="text-[11px] font-semibold">Effects (Hiệu ứng)</span>
-                <button
-                  type="button"
-                  onClick={() => resetColorGroup("effects")}
-                  className="text-[10px] text-studio-muted hover:text-white"
-                >
-                  Reset
-                </button>
-              </div>
               <StudioSlider
-                label="Grain Amount (Hạt film)"
-                value={color.effects?.grainAmount ?? 0}
+                label="Sharpen (Độ sắc nét)"
+                value={color.detail?.sharpen ?? 0}
                 min={0}
                 max={1}
                 step={0.01}
                 defaultValue={0}
-                trackGradient="linear-gradient(to right, #27272a, #71717a 55%, #e4e4e7)"
+                trackGradient="linear-gradient(to right, #3f3f46, #38bdf8 55%, #f8fafc)"
                 onInteractionStart={pushUndoSnapshot}
                 onChange={(v) =>
                   updateColor((c) => {
-                    c.effects = {
-                      ...createDefaultEffects(),
-                      ...(c.effects ?? {}),
-                      grainAmount: v,
+                    c.detail = {
+                      ...createDefaultDetail(),
+                      ...(c.detail ?? {}),
+                      sharpen: v,
                     };
                   })
                 }
               />
               <StudioSlider
-                label="Grain Size (Kích thước hạt)"
-                value={color.effects?.grainSize ?? 0.35}
+                label="Khử nhiễu (Noise Reduction)"
+                value={color.detail?.noiseReduction ?? 0}
                 min={0}
                 max={1}
                 step={0.01}
-                defaultValue={0.35}
-                trackGradient="linear-gradient(to right, #3f3f46, #a1a1aa 60%, #f4f4f5)"
+                defaultValue={0}
+                trackGradient="linear-gradient(to right, #3f3f46, #14b8a6 55%, #99f6e4)"
                 onInteractionStart={pushUndoSnapshot}
                 onChange={(v) =>
                   updateColor((c) => {
-                    c.effects = {
-                      ...createDefaultEffects(),
-                      ...(c.effects ?? {}),
-                      grainSize: v,
+                    c.detail = {
+                      ...createDefaultDetail(),
+                      ...(c.detail ?? {}),
+                      noiseReduction: v,
                     };
                   })
                 }
               />
-              <StudioSlider
-                label="Grain Roughness (Độ thô hạt)"
-                value={color.effects?.grainRoughness ?? 0.5}
-                min={0}
-                max={1}
-                step={0.01}
-                defaultValue={0.5}
-                trackGradient="linear-gradient(to right, #3f3f46, #94a3b8 55%, #e2e8f0)"
-                onInteractionStart={pushUndoSnapshot}
-                onChange={(v) =>
-                  updateColor((c) => {
-                    c.effects = {
-                      ...createDefaultEffects(),
-                      ...(c.effects ?? {}),
-                      grainRoughness: v,
-                    };
-                  })
-                }
-              />
-              <div className="space-y-2 border-t border-studio-border/60 pt-2">
-                <StudioSlider
-                  label="Orton Glow (Ánh sương)"
-                  value={color.effects?.glow ?? 0}
-                  min={0}
-                  max={1}
-                  step={0.01}
-                  defaultValue={0}
-                  trackGradient="linear-gradient(to right, #3f3f46, #fde68a 60%, #fffbeb)"
-                  onInteractionStart={pushUndoSnapshot}
-                  onChange={(v) =>
-                    updateColor((c) => {
-                      c.effects = {
-                        ...createDefaultEffects(),
-                        ...(c.effects ?? {}),
-                        glow: v,
-                      };
-                    })
-                  }
-                />
-                <StudioSlider
-                  label="Fade (Mờ film / Lift Blacks)"
-                  value={color.effects?.fade ?? 0}
-                  min={0}
-                  max={1}
-                  step={0.01}
-                  defaultValue={0}
-                  trackGradient="linear-gradient(to right, #09090b, #52525b 50%, #a1a1aa)"
-                  onInteractionStart={pushUndoSnapshot}
-                  onChange={(v) =>
-                    updateColor((c) => {
-                      c.effects = {
-                        ...createDefaultEffects(),
-                        ...(c.effects ?? {}),
-                        fade: v,
-                      };
-                    })
-                  }
-                />
-              </div>
-            </section>
+            </AccordionSection>
 
-            {/* Calibration (Cân chỉnh kênh RGB Primary) */}
-            <section className="space-y-2 rounded-lg border border-studio-border bg-studio-elevated/50 p-2.5">
-              <div className="flex items-center justify-between">
-                <span className="text-[11px] font-semibold">Calibration (Cân chỉnh RGB)</span>
-                <button
-                  type="button"
-                  onClick={() => resetColorGroup("calibration")}
-                  className="text-[10px] text-studio-muted hover:text-white"
-                >
-                  Reset
-                </button>
-              </div>
+            {/* Optics (Ống kính) */}
+            <AccordionSection
+              title="Optics (Ống kính)"
+              isOpen={openSections.optics}
+              onToggle={() => toggleSection("optics")}
+              modified={isOpticsModified}
+              onReset={() => resetColorGroup("lens")}
+            >
+              <StudioSlider
+                label="Độ méo len (Distortion)"
+                value={color.lens?.distortion ?? 0}
+                min={-1}
+                max={1}
+                step={0.01}
+                trackGradient="linear-gradient(to right, #6366f1, #818cf8 25%, #e4e4e7 50%, #fb923c 75%, #ea580c)"
+                onInteractionStart={pushUndoSnapshot}
+                onChange={(v) =>
+                  updateColor((c) => {
+                    c.lens = {
+                      ...createDefaultLens(),
+                      ...(c.lens ?? {}),
+                      distortion: v,
+                    };
+                  })
+                }
+              />
+              <StudioSlider
+                label="Viền màu (Chromatic Aberration)"
+                value={color.lens?.chromaticAberration ?? 0}
+                min={-1}
+                max={1}
+                step={0.01}
+                trackGradient="linear-gradient(to right, #06b6d4, #67e8f9 25%, #e4e4e7 50%, #f472b6 75%, #e11d48)"
+                onInteractionStart={pushUndoSnapshot}
+                onChange={(v) =>
+                  updateColor((c) => {
+                    c.lens = {
+                      ...createDefaultLens(),
+                      ...(c.lens ?? {}),
+                      chromaticAberration: v,
+                    };
+                  })
+                }
+              />
+              <StudioSlider
+                label="Vignette (Tối / sáng góc)"
+                value={color.lens?.vignette ?? 0}
+                min={-1}
+                max={1}
+                step={0.01}
+                trackGradient="linear-gradient(to right, #09090b, #3f3f46 35%, #a1a1aa 65%, #f4f4f5)"
+                onInteractionStart={pushUndoSnapshot}
+                onChange={(v) =>
+                  updateColor((c) => {
+                    c.lens = {
+                      ...createDefaultLens(),
+                      ...(c.lens ?? {}),
+                      vignette: v,
+                    };
+                  })
+                }
+              />
+            </AccordionSection>
+
+            {/* Calibration (Cân chỉnh RGB Primary) */}
+            <AccordionSection
+              title="Calibration (Cân chỉnh RGB)"
+              isOpen={openSections.calibration}
+              onToggle={() => toggleSection("calibration")}
+              modified={isCalibrationModified}
+              onReset={() => resetColorGroup("calibration")}
+            >
               <StudioSlider
                 label="Shadows Tint"
                 value={color.calibration?.shadowTint ?? 0}
@@ -1062,7 +1091,7 @@ export function Inspector({
                 }
               />
 
-              <div className="space-y-1.5 border-t border-studio-border/60 pt-2">
+              <div className="space-y-1.5 border-t border-studio-border/50 pt-2">
                 <div className="text-[10px] font-medium text-red-300">Red Primary</div>
                 <StudioSlider
                   label="Hue"
@@ -1102,7 +1131,7 @@ export function Inspector({
                 />
               </div>
 
-              <div className="space-y-1.5 border-t border-studio-border/60 pt-2">
+              <div className="space-y-1.5 border-t border-studio-border/50 pt-2">
                 <div className="text-[10px] font-medium text-emerald-300">Green Primary</div>
                 <StudioSlider
                   label="Hue"
@@ -1142,7 +1171,7 @@ export function Inspector({
                 />
               </div>
 
-              <div className="space-y-1.5 border-t border-studio-border/60 pt-2">
+              <div className="space-y-1.5 border-t border-studio-border/50 pt-2">
                 <div className="text-[10px] font-medium text-sky-300">Blue Primary</div>
                 <StudioSlider
                   label="Hue"
@@ -1181,8 +1210,61 @@ export function Inspector({
                   }
                 />
               </div>
-            </section>
-          </>
+            </AccordionSection>
+
+            {/* 3D LUT (.cube) */}
+            <AccordionSection
+              title="3D LUT (.cube)"
+              isOpen={openSections.lut}
+              onToggle={() => toggleSection("lut")}
+              modified={isLutModified}
+              onReset={() => resetColorGroup("lut")}
+            >
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={onLoadLutFile}
+                  className="flex flex-1 items-center justify-center gap-1.5 rounded-md border border-studio-border bg-studio-bg px-2 py-1.5 text-[11px] hover:bg-studio-border"
+                >
+                  <FolderOpen className="h-3.5 w-3.5 text-sky-400" />
+                  Nạp file .cube
+                </button>
+                {loadedLut && (
+                  <button
+                    type="button"
+                    onClick={() => resetColorGroup("lut")}
+                    className="rounded-md border border-studio-border bg-studio-bg p-1.5 text-studio-muted hover:text-white"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                )}
+              </div>
+              {color.lut.filePath && (
+                <div
+                  className="truncate rounded bg-studio-bg px-2 py-1 font-mono text-[10px] text-sky-300"
+                  title={color.lut.filePath}
+                >
+                  {loadedLut?.title || color.lut.filePath.split(/[/\\]/).pop()}
+                  {loadedLut ? ` (${loadedLut.size}³)` : ""}
+                </div>
+              )}
+              <StudioSlider
+                label="Intensity"
+                value={color.lut.intensity}
+                min={0}
+                max={1}
+                step={0.01}
+                trackGradient="linear-gradient(to right, #3f3f46, #38bdf8 55%, #818cf8)"
+                onInteractionStart={pushUndoSnapshot}
+                onChange={(v) =>
+                  updateColor((c) => {
+                    c.lut.intensity = v;
+                    if (c.lut.filePath) c.lut.enabled = v > 0;
+                  })
+                }
+              />
+            </AccordionSection>
+          </div>
         ) : activeTab === "reshape" && reshape && activeReshapeValues ? (
           <>
             {/* Local AI Execution Provider Status */}
@@ -1376,30 +1458,25 @@ export function Inspector({
               )}
             </section>
           </>
-        ) : null}
+        ) : activeTab === "info" ? (
+          <div className="space-y-3">
+            <div className="flex items-center justify-between border-b border-studio-border/80 pb-2 text-[11px]">
+              <span className="font-medium text-studio-muted">Trạng thái Sidecar</span>
+              <span
+                className={`rounded px-1.5 py-0.5 text-[10px] font-medium ${
+                  isSavingSidecar
+                    ? "bg-sky-500/20 text-sky-300"
+                    : isDirty
+                    ? "bg-amber-500/20 text-amber-300"
+                    : "bg-emerald-500/20 text-emerald-300"
+                }`}
+              >
+                {isSavingSidecar ? "Đang lưu..." : isDirty ? "Chưa lưu" : "Đã lưu"}
+              </span>
+            </div>
 
-        {/* Collapsible Metadata & Sidecar */}
-        <section className="space-y-2 rounded-lg border border-studio-border/80 bg-studio-bg/50 p-2.5">
-          <button
-            type="button"
-            onClick={() => setShowMeta((v) => !v)}
-            className="flex w-full items-center justify-between text-[11px] font-medium text-studio-muted hover:text-studio-text"
-          >
-            <span className="flex items-center gap-1.5">
-              {showMeta ? (
-                <ChevronDown className="h-3.5 w-3.5" />
-              ) : (
-                <ChevronRight className="h-3.5 w-3.5" />
-              )}
-              Proxy, Metadata &amp; Sidecar JSON
-            </span>
-            <span className="text-[10px] text-emerald-300">
-              {isSavingSidecar ? "Đang lưu..." : isDirty ? "Chưa lưu" : "Đã lưu"}
-            </span>
-          </button>
-
-          {showMeta && (
-            <div className="space-y-2.5 pt-1">
+            <div className="space-y-2">
+              <div className="text-[11px] font-semibold">Độ phân giải Proxy</div>
               <div className="grid grid-cols-2 gap-1.5">
                 {([1280, 1600] as ProxyMaxEdge[]).map((edge) => (
                   <button
@@ -1409,7 +1486,7 @@ export function Inspector({
                     className={`rounded-md border px-2 py-1 text-[10px] font-medium transition ${
                       proxyMaxEdge === edge
                         ? "border-studio-accent bg-studio-accent/20 text-sky-200"
-                        : "border-studio-border bg-studio-panel text-studio-muted hover:text-studio-text"
+                        : "border-studio-border bg-studio-bg text-studio-muted hover:text-studio-text"
                     }`}
                   >
                     Proxy {edge}px
@@ -1419,98 +1496,95 @@ export function Inspector({
               <button
                 type="button"
                 onClick={resetView}
-                className="w-full rounded-md border border-studio-border bg-studio-panel py-1 text-[10px] text-studio-text hover:bg-studio-border"
+                className="w-full rounded-md border border-studio-border bg-studio-bg py-1 text-[10px] text-studio-text hover:bg-studio-border"
               >
                 Vừa khung (Reset Zoom/Pan)
               </button>
+            </div>
 
-              {activeImage && (
-                <div className="grid grid-cols-[84px_1fr] gap-y-1 text-[10px]">
-                  <span className="text-studio-muted">Ảnh gốc</span>
-                  <span>
-                    {activeImage.width} × {activeImage.height}
-                  </span>
-                  <span className="text-studio-muted">Proxy</span>
-                  <span className="text-sky-300">
-                    {proxyWidth} × {proxyHeight}
-                  </span>
-                  <span className="text-studio-muted">Hash</span>
-                  <span className="font-mono text-studio-muted">
-                    {activeImage.sha256Prefix}
-                  </span>
-                </div>
-              )}
+            {activeImage && (
+              <div className="grid grid-cols-[84px_1fr] gap-y-1.5 border-t border-studio-border/80 pt-2.5 text-[10px]">
+                <span className="text-studio-muted">Ảnh gốc</span>
+                <span>
+                  {activeImage.width} × {activeImage.height}
+                </span>
+                <span className="text-studio-muted">Proxy</span>
+                <span className="text-sky-300">
+                  {proxyWidth} × {proxyHeight}
+                </span>
+                <span className="text-studio-muted">Hash</span>
+                <span className="font-mono text-studio-muted">
+                  {activeImage.sha256Prefix}
+                </span>
+              </div>
+            )}
 
-              {sidecar && (
-                <div className="space-y-1.5 border-t border-studio-border/60 pt-2">
-                  <div className="flex items-center justify-between text-[10px]">
-                    <span className="flex items-center gap-1 text-emerald-300">
-                      <FileJson2 className="h-3 w-3" />
-                      v{sidecar.schemaVersion}
+            {sidecar && (
+              <div className="space-y-2 border-t border-studio-border/80 pt-2.5">
+                <div className="flex items-center justify-between text-[10px]">
+                  <span className="flex items-center gap-1 text-emerald-300">
+                    <FileJson2 className="h-3 w-3" />
+                    v{sidecar.schemaVersion}
+                  </span>
+                  {lastSavedAt && (
+                    <span className="text-studio-muted">
+                      {new Date(lastSavedAt).toLocaleTimeString("vi-VN")}
                     </span>
-                    {lastSavedAt && (
-                      <span className="text-studio-muted">
-                        {new Date(lastSavedAt).toLocaleTimeString("vi-VN")}
-                      </span>
-                    )}
-                  </div>
-                  {sidecarPath && (
-                    <div
-                      className="truncate rounded bg-studio-panel px-2 py-1 font-mono text-[9px] text-studio-muted"
-                      title={sidecarPath}
-                    >
-                      {sidecarPath.split(/[/\\]/).pop()}
-                    </div>
                   )}
-                  <div className="grid grid-cols-2 gap-1.5">
-                    <button
-                      type="button"
-                      onClick={onSaveSidecar}
-                      disabled={isSavingSidecar}
-                      className="flex items-center justify-center gap-1 rounded bg-emerald-600/20 py-1 text-[10px] font-medium text-emerald-200 hover:bg-emerald-600/30 disabled:opacity-50"
-                    >
-                      <Save className="h-3 w-3" />
-                      Lưu ngay
-                    </button>
-                    <button
-                      type="button"
-                      onClick={onReloadSidecar}
-                      className="flex items-center justify-center gap-1 rounded border border-studio-border bg-studio-panel py-1 text-[10px] text-studio-text hover:bg-studio-border"
-                    >
-                      <RefreshCw className="h-3 w-3" />
-                      Đọc lại
-                    </button>
+                </div>
+                {sidecarPath && (
+                  <div
+                    className="truncate rounded bg-studio-bg px-2 py-1 font-mono text-[9px] text-studio-muted"
+                    title={sidecarPath}
+                  >
+                    {sidecarPath.split(/[/\\]/).pop()}
                   </div>
+                )}
+                <div className="grid grid-cols-2 gap-1.5">
                   <button
                     type="button"
-                    onClick={() => setShowJson((v) => !v)}
-                    className="text-[10px] text-studio-muted hover:text-studio-text"
+                    onClick={onSaveSidecar}
+                    disabled={isSavingSidecar}
+                    className="flex items-center justify-center gap-1 rounded bg-emerald-600/20 py-1.5 text-[10px] font-medium text-emerald-200 hover:bg-emerald-600/30 disabled:opacity-50"
                   >
-                    {showJson ? "Ẩn JSON sidecar" : "Xem JSON sidecar"}
+                    <Save className="h-3 w-3" />
+                    Lưu ngay
                   </button>
-                  {showJson && (
-                    <pre className="max-h-48 overflow-auto rounded bg-studio-panel p-2 font-mono text-[9px] leading-relaxed text-studio-muted">
-                      {JSON.stringify(
-                        activeTab === "reshape" ? sidecar.portrait.reshape : sidecar.color,
-                        null,
-                        2
-                      )}
-                    </pre>
-                  )}
+                  <button
+                    type="button"
+                    onClick={onReloadSidecar}
+                    className="flex items-center justify-center gap-1 rounded border border-studio-border bg-studio-bg py-1.5 text-[10px] text-studio-text hover:bg-studio-border"
+                  >
+                    <RefreshCw className="h-3 w-3" />
+                    Đọc lại
+                  </button>
                 </div>
-              )}
-            </div>
-          )}
-        </section>
+                <button
+                  type="button"
+                  onClick={() => setShowJson((v) => !v)}
+                  className="text-[10px] text-studio-muted hover:text-studio-text"
+                >
+                  {showJson ? "Ẩn JSON sidecar" : "Xem JSON sidecar"}
+                </button>
+                {showJson && (
+                  <pre className="max-h-64 overflow-auto rounded bg-studio-bg p-2 font-mono text-[9px] leading-relaxed text-studio-muted">
+                    {JSON.stringify(sidecar, null, 2)}
+                  </pre>
+                )}
+              </div>
+            )}
+          </div>
+        ) : null}
           </div>
         </aside>
       )}
 
-      {/* Far-right vertical icon rail */}
+      {/* Far-right vertical icon rail (Adobe Camera Raw style) */}
       <nav
         aria-label="Thanh công cụ bên phải"
         className="flex w-11 shrink-0 flex-col items-center gap-1.5 bg-studio-bg/90 py-2"
       >
+        {/* Top Editing Tools */}
         {railItems.map(({ key, label, icon: Icon }) => {
           const isActive = activeTab === key;
           return (
@@ -1528,17 +1602,84 @@ export function Inspector({
               }`}
             >
               <Icon className="h-4 w-4" />
-              {/* Active side bar indicator */}
               {isActive && (
                 <span className="absolute -right-[5px] top-1.5 bottom-1.5 w-[2.5px] rounded-full bg-sky-400" />
               )}
-              {/* Instant hover tooltip floating to the left */}
               <span className="pointer-events-none absolute right-full top-1/2 z-50 mr-2 -translate-y-1/2 whitespace-nowrap rounded-md border border-studio-border bg-zinc-900/95 px-2 py-1 text-[11px] font-medium text-white opacity-0 shadow-xl transition-opacity duration-150 group-hover:opacity-100">
                 {label}
               </span>
             </button>
           );
         })}
+
+        {/* Bottom Utility Actions */}
+        <div className="mt-auto flex flex-col items-center gap-1.5 border-t border-studio-border/80 pt-2">
+          {lastBatchSyncBackups && lastBatchSyncBackups.length > 0 && (
+            <button
+              type="button"
+              onClick={onUndoBatchSync}
+              aria-label="Hoàn tác Batch Sync"
+              title="Hoàn tác Batch Sync gần nhất"
+              className="group relative flex h-8 w-8 items-center justify-center rounded-lg border border-amber-500/50 bg-amber-500/15 text-amber-300 transition hover:bg-amber-500/25"
+            >
+              <Undo2 className="h-4 w-4" />
+              <span className="pointer-events-none absolute right-full top-1/2 z-50 mr-2 -translate-y-1/2 whitespace-nowrap rounded-md border border-studio-border bg-zinc-900/95 px-2 py-1 text-[11px] font-medium text-white opacity-0 shadow-xl transition-opacity duration-150 group-hover:opacity-100">
+                Hoàn tác Batch Sync
+              </span>
+            </button>
+          )}
+
+          <button
+            type="button"
+            onClick={onOpenBatchSync}
+            disabled={targetSyncCount === 0 || !sidecar}
+            aria-label={`Batch Sync (${targetSyncCount} ảnh đích)`}
+            title={`Batch Sync (${targetSyncCount} ảnh đích)`}
+            className="group relative flex h-8 w-8 items-center justify-center rounded-lg border border-transparent text-studio-muted transition hover:border-studio-border hover:bg-studio-panel hover:text-white disabled:cursor-not-allowed disabled:opacity-35"
+          >
+            <Copy className="h-4 w-4" />
+            {targetSyncCount > 0 && (
+              <span className="absolute -right-0.5 -top-0.5 flex h-3.5 min-w-[14px] items-center justify-center rounded-full bg-studio-accent px-0.5 text-[9px] font-semibold text-white">
+                {targetSyncCount}
+              </span>
+            )}
+            <span className="pointer-events-none absolute right-full top-1/2 z-50 mr-2 -translate-y-1/2 whitespace-nowrap rounded-md border border-studio-border bg-zinc-900/95 px-2 py-1 text-[11px] font-medium text-white opacity-0 shadow-xl transition-opacity duration-150 group-hover:opacity-100">
+              Batch Sync ({targetSyncCount} ảnh đích)
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => handleTogglePanel("info")}
+            aria-label="Metadata & Sidecar"
+            aria-pressed={activeTab === "info"}
+            title="Metadata & Sidecar"
+            className={`group relative flex h-8 w-8 items-center justify-center rounded-lg border transition ${
+              activeTab === "info"
+                ? "border-studio-accent/70 bg-studio-accent/20 text-sky-300 shadow"
+                : "border-transparent text-studio-muted hover:border-studio-border hover:bg-studio-panel hover:text-white"
+            }`}
+          >
+            <FileJson2 className="h-4 w-4" />
+            {sidecar && (
+              <span
+                className={`absolute bottom-1 right-1 h-1.5 w-1.5 rounded-full ${
+                  isSavingSidecar
+                    ? "bg-sky-400"
+                    : isDirty
+                    ? "bg-amber-400"
+                    : "bg-emerald-400"
+                }`}
+              />
+            )}
+            {activeTab === "info" && (
+              <span className="absolute -right-[5px] top-1.5 bottom-1.5 w-[2.5px] rounded-full bg-sky-400" />
+            )}
+            <span className="pointer-events-none absolute right-full top-1/2 z-50 mr-2 -translate-y-1/2 whitespace-nowrap rounded-md border border-studio-border bg-zinc-900/95 px-2 py-1 text-[11px] font-medium text-white opacity-0 shadow-xl transition-opacity duration-150 group-hover:opacity-100">
+              Metadata &amp; Sidecar
+            </span>
+          </button>
+        </div>
       </nav>
     </div>
   );

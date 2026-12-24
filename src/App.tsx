@@ -86,6 +86,7 @@ export default function App() {
   const redo = useEditStore((s) => s.redo);
   const setCompareMode = useEditStore((s) => s.setCompareMode);
   const setHoldOriginal = useEditStore((s) => s.setHoldOriginal);
+  const resetView = useEditStore((s) => s.resetView);
   const clearActive = useEditStore((s) => s.clearActive);
 
   const [showBatchSyncModal, setShowBatchSyncModal] = useState(false);
@@ -495,8 +496,8 @@ export default function App() {
 
   return (
     <div className="flex h-screen w-screen flex-col overflow-hidden bg-studio-bg text-studio-text">
-      {/* Top Toolbar */}
-      <header className="flex h-12 shrink-0 items-center justify-between border-b border-studio-border bg-studio-panel px-3">
+      {/* Minimal Top Bar */}
+      <header className="flex h-10 shrink-0 items-center justify-between border-b border-studio-border bg-studio-panel px-3">
         <div className="flex items-center gap-2">
           <div className="flex items-center gap-2 pr-2">
             <div className="h-2.5 w-2.5 rounded-full bg-studio-accent" />
@@ -510,16 +511,16 @@ export default function App() {
             type="button"
             onClick={handleOpenImage}
             disabled={isImporting}
-            className="flex items-center gap-1.5 rounded-md border border-studio-border bg-studio-elevated px-2.5 py-1.5 text-xs font-medium transition hover:bg-studio-border disabled:opacity-50"
+            className="flex items-center gap-1.5 rounded-md border border-studio-border bg-studio-elevated px-2.5 py-1 text-xs font-medium transition hover:bg-studio-border disabled:opacity-50"
           >
             <ImageIcon className="h-3.5 w-3.5 text-sky-400" />
             Mở ảnh
           </button>
-      <button
+          <button
             type="button"
             onClick={handleOpenFolder}
             disabled={isImporting}
-            className="flex items-center gap-1.5 rounded-md border border-studio-border bg-studio-elevated px-2.5 py-1.5 text-xs font-medium transition hover:bg-studio-border disabled:opacity-60"
+            className="flex items-center gap-1.5 rounded-md border border-studio-border bg-studio-elevated px-2.5 py-1 text-xs font-medium transition hover:bg-studio-border disabled:opacity-60"
           >
             {isImporting ? (
               <Loader2 className="h-3.5 w-3.5 animate-spin text-sky-400" />
@@ -535,70 +536,15 @@ export default function App() {
               type="button"
               onClick={clearImages}
               title="Xóa danh sách hiển thị (không xóa file gốc)"
-              className="flex items-center gap-1 rounded-md border border-studio-border/70 px-2 py-1.5 text-xs text-studio-muted transition hover:bg-studio-border hover:text-studio-text"
+              className="flex items-center gap-1 rounded-md border border-studio-border/70 px-2 py-1 text-xs text-studio-muted transition hover:bg-studio-border hover:text-studio-text"
             >
               <Trash2 className="h-3.5 w-3.5" />
             </button>
           )}
         </div>
 
-        {/* Center compare & undo/redo controls */}
-        <div className="flex items-center gap-1.5">
-          <button
-            type="button"
-            onClick={undo}
-            disabled={undoStackLen === 0}
-            title="Undo (Ctrl+Z)"
-            className="rounded-md border border-studio-border bg-studio-elevated p-1.5 text-studio-text transition hover:bg-studio-border disabled:opacity-35"
-          >
-            <Undo2 className="h-3.5 w-3.5" />
-          </button>
-          <button
-            type="button"
-            onClick={redo}
-            disabled={redoStackLen === 0}
-            title="Redo (Ctrl+Y)"
-            className="rounded-md border border-studio-border bg-studio-elevated p-1.5 text-studio-text transition hover:bg-studio-border disabled:opacity-35"
-          >
-            <Redo2 className="h-3.5 w-3.5" />
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setCompareMode(compareMode === "split" ? "single" : "split")}
-            className={`ml-1 flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-xs transition ${
-              compareMode === "split"
-                ? "border-studio-accent bg-studio-accent/20 text-sky-200"
-                : "border-studio-border bg-studio-elevated text-studio-muted hover:text-studio-text"
-            }`}
-          >
-            {compareMode === "split" ? (
-              <Columns2 className="h-3.5 w-3.5" />
-            ) : (
-              <Square className="h-3.5 w-3.5" />
-            )}
-            {compareMode === "split" ? "Split" : "Single"}
-          </button>
-
-          <button
-            type="button"
-            onPointerDown={() => setHoldOriginal(true)}
-            onPointerUp={() => setHoldOriginal(false)}
-            onPointerLeave={() => setHoldOriginal(false)}
-            className="flex items-center gap-1.5 rounded-md border border-studio-border bg-studio-elevated px-2.5 py-1.5 text-xs text-studio-text transition hover:bg-studio-border active:border-amber-400/60 active:bg-amber-500/20"
-            title="Nhấn giữ để xem ảnh gốc (hoặc giữ phím Space)"
-          >
-            <Eye className="h-3.5 w-3.5" />
-            Gốc
-          </button>
-
-          <span className="ml-1 rounded bg-studio-bg px-2 py-1 font-mono text-[11px] text-studio-muted">
-            {Math.round(zoom * 100)}%
-          </span>
-        </div>
-
         {/* Right status */}
-        <div className="flex max-w-[280px] items-center justify-end gap-1.5 truncate text-right text-[11px] text-studio-muted">
+        <div className="flex max-w-[340px] items-center justify-end gap-1.5 truncate text-right text-[11px] text-studio-muted">
           {isImporting && <Loader2 className="h-3 w-3 shrink-0 animate-spin text-sky-400" />}
           {errorMessage ? (
             <span className="truncate text-red-300" title={errorMessage}>
@@ -627,12 +573,91 @@ export default function App() {
         </div>
       )}
 
-      {/* Main Workspace */}
+      {/* Main Workspace (Camera Raw layout: left column has Canvas + Control Bar + Filmstrip; right side has full-height Inspector + Tool Rail) */}
       <main className="flex min-h-0 flex-1 overflow-hidden">
-        <CanvasViewport
-          onOpenImage={handleOpenImage}
-          onOpenFolder={handleOpenFolder}
-        />
+        <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
+          <CanvasViewport
+            onOpenImage={handleOpenImage}
+            onOpenFolder={handleOpenFolder}
+          />
+
+          {/* Camera Raw-style Canvas Control Strip */}
+          <div className="flex h-9 shrink-0 items-center justify-between border-t border-studio-border bg-studio-panel/95 px-3">
+            {/* Left: Zoom & Fit */}
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={resetView}
+                title="Đưa ảnh về vừa khung (Reset Zoom/Pan)"
+                className="rounded border border-studio-border/80 bg-studio-bg px-2 py-0.5 font-mono text-[11px] text-studio-muted transition hover:border-studio-accent/60 hover:text-studio-text"
+              >
+                {Math.round(zoom * 100)}%
+              </button>
+              <span className="hidden text-[10px] text-studio-muted sm:inline">
+                Fit
+              </span>
+            </div>
+
+            {/* Center: Before/After Compare */}
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => setCompareMode(compareMode === "split" ? "single" : "split")}
+                title="Chuyển chế độ so sánh Trước / Sau (Split)"
+                className={`flex items-center gap-1.5 rounded border px-2 py-1 text-[11px] transition ${
+                  compareMode === "split"
+                    ? "border-studio-accent bg-studio-accent/20 text-sky-200"
+                    : "border-studio-border bg-studio-elevated text-studio-muted hover:text-studio-text"
+                }`}
+              >
+                {compareMode === "split" ? (
+                  <Columns2 className="h-3.5 w-3.5" />
+                ) : (
+                  <Square className="h-3.5 w-3.5" />
+                )}
+                {compareMode === "split" ? "Split" : "Single"}
+              </button>
+
+              <button
+                type="button"
+                onPointerDown={() => setHoldOriginal(true)}
+                onPointerUp={() => setHoldOriginal(false)}
+                onPointerLeave={() => setHoldOriginal(false)}
+                className="flex items-center gap-1.5 rounded border border-studio-border bg-studio-elevated px-2 py-1 text-[11px] text-studio-text transition hover:bg-studio-border active:border-amber-400/60 active:bg-amber-500/20"
+                title="Nhấn giữ để xem ảnh gốc (hoặc giữ phím Space)"
+              >
+                <Eye className="h-3.5 w-3.5" />
+                Gốc
+              </button>
+            </div>
+
+            {/* Right: Undo / Redo */}
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                onClick={undo}
+                disabled={undoStackLen === 0}
+                title="Undo (Ctrl+Z)"
+                className="rounded border border-studio-border bg-studio-elevated p-1 text-studio-text transition hover:bg-studio-border disabled:opacity-35"
+              >
+                <Undo2 className="h-3.5 w-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={redo}
+                disabled={redoStackLen === 0}
+                title="Redo (Ctrl+Y)"
+                className="rounded border border-studio-border bg-studio-elevated p-1 text-studio-text transition hover:bg-studio-border disabled:opacity-35"
+              >
+                <Redo2 className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          </div>
+
+          {/* Bottom Thumbnail Filmstrip (under canvas, left of Inspector) */}
+          <Filmstrip onSelectImage={toggleSelectId} />
+        </div>
+
         <Inspector
           onSaveSidecar={handleSaveSidecar}
           onReloadSidecar={handleReloadSidecar}
@@ -645,9 +670,6 @@ export default function App() {
           onToggleForceCpu={handleToggleForceCpu}
         />
       </main>
-
-      {/* Bottom Thumbnail Filmstrip */}
-      <Filmstrip onSelectImage={toggleSelectId} />
 
       {showBatchSyncModal && activeImage && (
         <BatchSyncModal
