@@ -9,9 +9,14 @@ import { useProjectStore } from "../../store/useProjectStore";
 interface CanvasViewportProps {
   onOpenImage: () => void;
   onOpenFolder: () => void;
+  onPipelineReady?: (pipeline: WebGLPipeline | null) => void;
 }
 
-export function CanvasViewport({ onOpenImage, onOpenFolder }: CanvasViewportProps) {
+export function CanvasViewport({
+  onOpenImage,
+  onOpenFolder,
+  onPipelineReady,
+}: CanvasViewportProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const pipelineRef = useRef<WebGLPipeline | null>(null);
@@ -56,12 +61,14 @@ export function CanvasViewport({ onOpenImage, onOpenFolder }: CanvasViewportProp
     try {
       const pipeline = new WebGLPipeline(canvas);
       pipelineRef.current = pipeline;
+      onPipelineReady?.(pipeline);
       setWebglError(null);
       return () => {
         if (histTimerRef.current !== null) {
           window.clearTimeout(histTimerRef.current);
           histTimerRef.current = null;
         }
+        onPipelineReady?.(null);
         pipeline.dispose();
         pipelineRef.current = null;
       };

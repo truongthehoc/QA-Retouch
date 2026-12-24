@@ -278,6 +278,7 @@ export class WebGLPipeline {
     this.imageWidth = source instanceof HTMLImageElement ? source.naturalWidth : source.width;
     this.imageHeight = source instanceof HTMLImageElement ? source.naturalHeight : source.height;
 
+    gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, this.texture);
     gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
@@ -295,6 +296,7 @@ export class WebGLPipeline {
     this.lutDomainMin = lut.domainMin;
     this.lutDomainMax = lut.domainMax;
 
+    gl.activeTexture(gl.TEXTURE2);
     gl.bindTexture(gl.TEXTURE_3D, this.lut3dTexture);
     gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
     gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
@@ -315,6 +317,7 @@ export class WebGLPipeline {
       lut.data
     );
     gl.bindTexture(gl.TEXTURE_3D, null);
+    gl.activeTexture(gl.TEXTURE0);
   }
 
   private uploadCurvesIfNeeded(curves: ColorState["curves"]): void {
@@ -711,6 +714,7 @@ export class WebGLPipeline {
       return null;
     }
 
+    gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, tex);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
@@ -739,6 +743,7 @@ export class WebGLPipeline {
 
     const complete = gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
     if (!complete) {
+      console.error("Export FBO incomplete:", gl.checkFramebufferStatus(gl.FRAMEBUFFER));
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
       gl.bindTexture(gl.TEXTURE_2D, null);
       gl.deleteTexture(tex);
@@ -746,8 +751,15 @@ export class WebGLPipeline {
       return null;
     }
 
-    const imgAspect = this.imageWidth / Math.max(this.imageHeight, 1);
+    gl.disable(gl.SCISSOR_TEST);
+    gl.disable(gl.DEPTH_TEST);
+    gl.disable(gl.BLEND);
+    gl.colorMask(true, true, true, true);
     gl.viewport(0, 0, outW, outH);
+    gl.clearColor(0.0, 0.0, 0.0, 1.0);
+    gl.clear(gl.COLOR_BUFFER_BIT);
+
+    const imgAspect = this.imageWidth / Math.max(this.imageHeight, 1);
     this.bindRenderUniforms(
       { ...params, showOriginal: false },
       1.0,
@@ -760,12 +772,15 @@ export class WebGLPipeline {
       imgAspect
     );
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    gl.finish();
 
     const raw = new Uint8Array(outW * outH * 4);
+    gl.pixelStorei(gl.PACK_ALIGNMENT, 1);
     gl.readPixels(0, 0, outW, outH, gl.RGBA, gl.UNSIGNED_BYTE, raw);
 
     gl.bindVertexArray(null);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, null);
     gl.deleteTexture(tex);
     gl.deleteFramebuffer(fbo);

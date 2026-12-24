@@ -20,7 +20,7 @@ import { Filmstrip } from "./components/filmstrip/Filmstrip";
 import { Inspector } from "./components/inspector/Inspector";
 import type { SyncColorGroups } from "./engine/colorSpec";
 import { detectFacesLocally } from "./engine/faceLandmarker";
-import { createIdentityLut3D, parseCubeLut } from "./engine/LutLoader";
+import { parseCubeLut } from "./engine/LutLoader";
 import { WebGLPipeline } from "./engine/WebGLPipeline";
 import { useEditStore } from "./store/useEditStore";
 import { useProjectStore, type ProxyMaxEdge } from "./store/useProjectStore";
@@ -101,6 +101,7 @@ export default function App() {
 
   const loadTokenRef = useRef(0);
   const loadedLutPathRef = useRef<string | null>(null);
+  const activePipelineRef = useRef<WebGLPipeline | null>(null);
 
   // Fetch local AI Execution Provider & model status on startup
   useEffect(() => {
@@ -524,60 +525,62 @@ export default function App() {
     setStatus(`Đang xuất ${defaultName}...`);
 
     try {
-      // Load active proxy image for GPU export render
-      const img = await new Promise<HTMLImageElement>((resolve, reject) => {
-        const el = new Image();
-        el.crossOrigin = "anonymous";
-        el.onload = () => resolve(el);
-        el.onerror = () => reject(new Error("Không thể nạp ảnh nguồn để xuất."));
-        el.src = editState.proxyUrl!;
+      const exporter = activePipelineRef.current;
+      if (!exporter) {
+        throw new Error("Không tìm thấy pipeline WebGL2 đang hoạt động.");
+      }
+
+      const rendered = exporter.renderToRgba(
+        {
+          compareMode: "single",
+          splitPosition: 0.5,
+          showOriginal: false,
+          zoom: 1,
+          panX: 0,
+          panY: 0,
+          color: editState.sidecar.color,
+          reshape: editState.sidecar.portrait.reshape,
+          faces: editState.faceAnalysis?.faces ?? [],
+          selectedFaceId: editState.selectedFaceId,
+        },
+        options.maxEdge
+      );
+      if (!rendered) {
+        throw new Error("Không thể render ảnh xuất bằng WebGL2.");
+      }
+
+      // Restore visible viewport draw after offscreen FBO export
+      exporter.render({
+        compareMode: editState.compareMode,
+        splitPosition: editState.splitPosition,
+        showOriginal: editState.holdOriginal,
+        zoom: editState.zoom,
+        panX: editState.panX,
+        panY: editState.panY,
+        color: editState.sidecar.color,
+        reshape: editState.sidecar.portrait.reshape,
+        faces: editState.faceAnalysis?.faces ?? [],
+        selectedFaceId: editState.selectedFaceId,
       });
 
-      const offscreenCanvas = document.createElement("canvas");
-      const exporter = new WebGLPipeline(offscreenCanvas);
-      try {
-        exporter.setImage(img);
-        exporter.setLut3D(editState.loadedLut ?? createIdentityLut3D());
-        const rendered = exporter.renderToRgba(
-          {
-            compareMode: "single",
-            splitPosition: 0.5,
-            showOriginal: false,
-            zoom: 1,
-            panX: 0,
-            panY: 0,
-            color: editState.sidecar.color,
-            reshape: editState.sidecar.portrait.reshape,
-            faces: editState.faceAnalysis?.faces ?? [],
-            selectedFaceId: editState.selectedFaceId,
-          },
-          options.maxEdge
-        );
-        if (!rendered) {
-          throw new Error("Không thể render ảnh xuất bằng WebGL2.");
-        }
+      const result = await exportRenderedImageCmd({
+        outputPath,
+        width: rendered.width,
+        height: rendered.height,
+        rgbaBytes: rendered.rgba,
+        format: options.format,
+        quality: options.quality,
+        colorSpace: options.colorSpace,
+      });
 
-        const result = await exportRenderedImageCmd({
-          outputPath,
-          width: rendered.width,
-          height: rendered.height,
-          rgbaBytes: rendered.rgba,
-          format: options.format,
-          quality: options.quality,
-          colorSpace: options.colorSpace,
-        });
-
-        const kb = result.bytesWritten / 1024;
-        const sizeLabel =
-          kb >= 1024 ? `${(kb / 1024).toFixed(2)} MB` : `${Math.round(kb)} KB`;
-        const outName = result.outputPath.split(/[/\\]/).pop() ?? defaultName;
-        setShowExportModal(false);
-        setStatus(
-          `Đã xuất: ${outName} (${result.width}×${result.height} • ${result.colorSpace} • ${sizeLabel})`
-        );
-      } finally {
-        exporter.dispose();
-      }
+      const kb = result.bytesWritten / 1024;
+      const sizeLabel =
+        kb >= 1024 ? `${(kb / 1024).toFixed(2)} MB` : `${Math.round(kb)} KB`;
+      const outName = result.outputPath.split(/[/\\]/).pop() ?? defaultName;
+      setShowExportModal(false);
+      setStatus(
+        `Đã xuất: ${outName} (${result.width}×${result.height} • ${result.colorSpace} • ${sizeLabel})`
+      );
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -689,6 +692,9 @@ export default function App() {
           <CanvasViewport
             onOpenImage={handleOpenImage}
             onOpenFolder={handleOpenFolder}
+            onPipelineReady={(p) => {
+              activePipelineRef.current = p;
+            }}
           />
 
           {/* Camera Raw-style Canvas Control Strip */}
