@@ -289,6 +289,8 @@ vec3 runColorPipeline(vec3 originalSrgb) {
 }
 
 // Stage 0: Hybrid local inverse warp field (isotropic aspect-corrected UV)
+// Uses compact (1 - r^2)^3 falloff + outward directional damping (mode 2) so
+// background edges (lanterns, frames, earrings, collars) stay rock-solid.
 vec2 applyReshapeWarp(vec2 uv) {
   if (u_reshapeEnabled == 0 || u_numWarpPoints <= 0) {
     return uv;
@@ -296,6 +298,7 @@ vec2 applyReshapeWarp(vec2 uv) {
 
   vec2 iso = vec2(uv.x * u_imageAspect, uv.y);
   vec2 delta = vec2(0.0);
+  float maxAllowedDelta = 0.0;
 
   for (int i = 0; i < MAX_WARP_POINTS; i++) {
     if (i >= u_numWarpPoints) break;
@@ -306,16 +309,36 @@ vec2 applyReshapeWarp(vec2 uv) {
     float dist = length(diff);
     if (dist >= radius) continue;
 
-    if (param.w > 0.5) {
-      // Radial enlarge/shrink (inverse pinch: sample closer to center -> larger eye)
-      float normR = dist / radius;
-      float falloff = pow(max(1.0 - normR * normR, 0.0), 2.0);
+    float normR = dist / radius;
+    float t = clamp(1.0 - normR * normR, 0.0, 1.0);
+    float falloff = t * t * t; // steeper C2 compact falloff
+
+    if (param.w > 0.5 && param.w < 1.5) {
+      // mode 1: Radial enlarge/shrink (inverse pinch around iris center)
       delta -= diff * (param.x * falloff);
+      maxAllowedDelta = max(maxAllowedDelta, radius * 0.25);
+    } else if (param.w >= 1.5) {
+      // mode 2: Contour slim with outward directional damping (protects background)
+      float dispLen = length(param.xy);
+      if (dispLen > 1e-6) {
+        vec2 dir = param.xy / dispLen;
+        // Positive proj = moving inward onto the cheek/jaw; negative = background side
+        float proj = dot(diff, dir);
+        float bgGuard = smoothstep(-radius * 0.52, radius * 0.12, proj);
+        delta -= param.xy * (falloff * mix(0.18, 1.0, bgGuard));
+        maxAllowedDelta = max(maxAllowedDelta, dispLen * 1.15);
+      }
     } else {
-      // Local smooth displacement (inverse mapping subtracts desired motion)
-      float falloff = pow(max(1.0 - dist / radius, 0.0), 2.0);
+      // mode 0: General smooth local displacement
       delta -= param.xy * falloff;
+      maxAllowedDelta = max(maxAllowedDelta, length(param.xy) * 1.25);
     }
+  }
+
+  // Softly prevent overlapping jaw+cheek vectors from double-warping the same pixel
+  float deltaLen = length(delta);
+  if (maxAllowedDelta > 0.0 && deltaLen > maxAllowedDelta) {
+    delta *= (maxAllowedDelta / deltaLen);
   }
 
   vec2 warpedIso = iso + delta;
