@@ -115,7 +115,7 @@ export class WebGLPipeline {
       alpha: false,
       antialias: true,
       premultipliedAlpha: false,
-      preserveDrawingBuffer: false,
+      preserveDrawingBuffer: true,
     });
     if (!gl) {
       throw new Error("Trình duyệt/WebView không hỗ trợ WebGL2.");
@@ -623,6 +623,7 @@ export class WebGLPipeline {
     gl.readPixels(0, 0, HIST_SIZE, HIST_SIZE, gl.RGBA, gl.UNSIGNED_BYTE, this.histBuffer);
     gl.bindVertexArray(null);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.viewport(0, 0, this.canvas.width, this.canvas.height);
 
     const red = new Uint32Array(256);
     const green = new Uint32Array(256);

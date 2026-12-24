@@ -229,16 +229,28 @@ impl RawDecoder {
 
     /// Scan arbitrary TIFF/RAW binary bytes for embedded JPEG streams (outside nested EXIF segments).
     fn scan_embedded_jpegs<'a>(bytes: &'a [u8], out: &mut Vec<&'a [u8]>) {
+        const ENOUGH_PREVIEW_BYTES: usize = 1024 * 1024;
         let mut i = 0;
         let len = bytes.len();
         while i + 3 < len {
-            if bytes[i] == 0xFF && bytes[i + 1] == 0xD8 && bytes[i + 2] == 0xFF {
+            let Some(rel) = bytes[i..].iter().position(|&b| b == 0xFF) else {
+                break;
+            };
+            i += rel;
+            if i + 3 >= len {
+                break;
+            }
+            if bytes[i + 1] == 0xD8 && bytes[i + 2] == 0xFF {
                 let m = bytes[i + 3];
                 if matches!(m, 0xE0..=0xEF | 0xDB | 0xC0 | 0xC2 | 0xC4) {
                     if let Some(jlen) = Self::find_jpeg_end(&bytes[i..]) {
                         // Filter out tiny fragments; keep real thumbnails/previews (>= 4 KB)
                         if jlen >= 4096 {
                             out.push(&bytes[i..i + jlen]);
+                            if jlen >= ENOUGH_PREVIEW_BYTES {
+                                // Already found a high-res preview (>= 1 MB); skip scanning sensor data.
+                                break;
+                            }
                         }
                         i += jlen;
                         continue;

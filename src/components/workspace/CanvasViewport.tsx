@@ -126,18 +126,27 @@ export function CanvasViewport({ onOpenImage, onOpenFolder }: CanvasViewportProp
     }
 
     let cancelled = false;
+    let rafId: number | null = null;
     const img = new Image();
     img.crossOrigin = "anonymous";
     img.onload = () => {
       if (cancelled || !pipelineRef.current) return;
       pipelineRef.current.setImage(img);
       renderCurrent();
-      const origHist = pipelineRef.current.computeHistogram({
-        ...getRenderParams(),
-        showOriginal: true,
+
+      // Run histogram + auto-suggestions in the next animation frame so the image
+      // paints immediately without blocking on FBO readPixels, then ensure the
+      // visible framebuffer is freshly drawn.
+      rafId = window.requestAnimationFrame(() => {
+        if (cancelled || !pipelineRef.current) return;
+        const origHist = pipelineRef.current.computeHistogram({
+          ...getRenderParams(),
+          showOriginal: true,
+        });
+        setSuggestions(analyzeImageHistogram(origHist));
+        setHistogram(origHist);
+        renderCurrent();
       });
-      setSuggestions(analyzeImageHistogram(origHist));
-      scheduleHistogram(true);
     };
     img.onerror = () => {
       if (!cancelled) {
@@ -148,6 +157,9 @@ export function CanvasViewport({ onOpenImage, onOpenFolder }: CanvasViewportProp
 
     return () => {
       cancelled = true;
+      if (rafId !== null) {
+        window.cancelAnimationFrame(rafId);
+      }
     };
   }, [proxyUrl]);
 
