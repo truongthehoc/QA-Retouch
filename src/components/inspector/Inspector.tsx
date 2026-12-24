@@ -1,5 +1,6 @@
 import { useState } from "react";
 import {
+  Bookmark,
   ChevronDown,
   ChevronRight,
   Copy,
@@ -35,6 +36,7 @@ import { ColorWheel } from "../common/ColorWheel";
 import { CurveEditor, type CurveChannel } from "../common/CurveEditor";
 import { HistogramPanel } from "../common/HistogramPanel";
 import { StudioSlider } from "../common/StudioSlider";
+import { PresetPanel } from "./PresetPanel";
 
 interface InspectorProps {
   onSaveSidecar: () => void;
@@ -48,7 +50,7 @@ interface InspectorProps {
   onToggleForceCpu: (enabled: boolean) => void;
 }
 
-type InspectorTab = "color" | "reshape" | "info";
+type InspectorTab = "color" | "presets" | "reshape" | "info";
 type ColorSectionKey =
   | "light"
   | "color"
@@ -212,6 +214,7 @@ export function Inspector({
 
   const railItems: { key: InspectorTab; label: string; icon: typeof SlidersHorizontal }[] = [
     { key: "color", label: "Chỉnh sửa (Edit)", icon: SlidersHorizontal },
+    { key: "presets", label: "Preset màu", icon: Bookmark },
     { key: "reshape", label: "Nắn mặt (Reshape)", icon: UserRound },
   ];
 
@@ -304,6 +307,11 @@ export function Inspector({
                   <SlidersHorizontal className="h-3.5 w-3.5" />
                   Chỉnh sửa (Edit)
                 </>
+              ) : activeTab === "presets" ? (
+                <>
+                  <Bookmark className="h-3.5 w-3.5" />
+                  Preset màu
+                </>
               ) : activeTab === "reshape" ? (
                 <>
                   <UserRound className="h-3.5 w-3.5" />
@@ -335,7 +343,9 @@ export function Inspector({
 
           {/* Scrollable controls */}
           <div className="flex-1 space-y-2.5 overflow-y-auto p-2.5 text-xs">
-        {!sidecar ? (
+        {activeTab === "presets" ? (
+          <PresetPanel />
+        ) : !sidecar ? (
           <div className="rounded-lg border border-dashed border-studio-border p-4 text-center text-[11px] text-studio-muted">
             Mở và chọn một ảnh để bắt đầu chỉnh sửa.
           </div>
