@@ -6,7 +6,7 @@ use crate::core::decoder::{is_supported_extension, ImageDecoder};
 use crate::core::proxy::{
     compute_fit_dimensions, resize_image, write_jpeg_atomic, DEFAULT_PROXY_MAX_EDGE, THUMB_MAX_EDGE,
 };
-use crate::core::sidecar::{sidecar_path_for, load_or_create_sidecar};
+use crate::core::sidecar::{load_or_create_sidecar, load_sidecar, sidecar_path_for};
 use crate::models::edit_state::{EditState, ProxyMeta, SourceMeta};
 use rayon::prelude::*;
 use serde::Serialize;
@@ -39,10 +39,22 @@ pub struct LoadedProxyResult {
     pub sidecar: EditState,
 }
 
-fn process_image_entry(path: &Path) -> Result<ImageEntry, String> {
-    let abs_path = path
-        .canonicalize()
-        .unwrap_or_else(|_| path.to_path_buf());
+fn read_fast_cached_meta(abs_path: &Path, sha256_prefix: &str) -> Option<(u32, u32, u16, String)> {
+    if let Ok(Some(sc)) = load_sidecar(abs_path) {
+        if sc.source.sha256_prefix == sha256_prefix && sc.source.width > 0 && sc.source.height > 0 {
+            return Some((
+                sc.source.width,
+                sc.source.height,
+                sc.source.orientation,
+                sc.source.format,
+            ));
+        }
+    }
+    None
+}
+
+fn process_image_entry(path: &Path, generate_default_proxy: bool) -> Result<ImageEntry, String> {
+    let abs_path = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
     let file_name = abs_path
         .file_name()
         .and_then(|n| n.to_str())
@@ -51,16 +63,47 @@ fn process_image_entry(path: &Path) -> Result<ImageEntry, String> {
 
     let sha256_prefix = compute_sha256_prefix(&abs_path).map_err(|e| e.to_string())?;
     let thumb = thumbnail_path(&abs_path, &sha256_prefix).map_err(|e| e.to_string())?;
+    let default_proxy =
+        proxy_path(&abs_path, &sha256_prefix, DEFAULT_PROXY_MAX_EDGE).map_err(|e| e.to_string())?;
+    let sidecar = sidecar_path_for(&abs_path);
 
+    // Fast path: if thumbnail (and proxy if requested) already cached, skip full decode completely!
+    if thumb.exists() && (!generate_default_proxy || default_proxy.exists()) {
+        if let Some((w, h, orientation, format)) = read_fast_cached_meta(&abs_path, &sha256_prefix) {
+            return Ok(ImageEntry {
+                id: sha256_prefix.clone(),
+                file_name,
+                absolute_path: abs_path.to_string_lossy().to_string(),
+                sidecar_path: sidecar.to_string_lossy().to_string(),
+                has_sidecar: sidecar.exists(),
+                sha256_prefix,
+                width: w,
+                height: h,
+                orientation,
+                format,
+                thumb_path: thumb.to_string_lossy().to_string(),
+            });
+        }
+    }
+
+    // Single decode pass
     let decoder = JpegPngDecoder;
     let decoded = decoder.decode_full(&abs_path).map_err(|e| e.to_string())?;
 
-    if !thumb.exists() {
+    // Resize to proxy FIRST, then resize thumbnail from the smaller proxy (much faster than resizing 40MP twice!)
+    if generate_default_proxy && !default_proxy.exists() {
+        let proxy_img =
+            resize_image(&decoded.image, DEFAULT_PROXY_MAX_EDGE).map_err(|e| e.to_string())?;
+        write_jpeg_atomic(&proxy_img, &default_proxy, 90).map_err(|e| e.to_string())?;
+
+        if !thumb.exists() {
+            let thumb_img = resize_image(&proxy_img, THUMB_MAX_EDGE).map_err(|e| e.to_string())?;
+            write_jpeg_atomic(&thumb_img, &thumb, 82).map_err(|e| e.to_string())?;
+        }
+    } else if !thumb.exists() {
         let thumb_img = resize_image(&decoded.image, THUMB_MAX_EDGE).map_err(|e| e.to_string())?;
         write_jpeg_atomic(&thumb_img, &thumb, 82).map_err(|e| e.to_string())?;
     }
-
-    let sidecar = sidecar_path_for(&abs_path);
 
     Ok(ImageEntry {
         id: sha256_prefix.clone(),
@@ -86,7 +129,8 @@ pub async fn import_image(path: String) -> Result<ImageEntry, String> {
     if !is_supported_extension(&pb) {
         return Err("Chỉ hỗ trợ ảnh JPEG (.jpg/.jpeg) và PNG (.png) ở V0.1".to_string());
     }
-    tauri::async_runtime::spawn_blocking(move || process_image_entry(&pb))
+    // Single-image import pre-generates BOTH proxy_1280 and thumb_256 in 1 decode pass!
+    tauri::async_runtime::spawn_blocking(move || process_image_entry(&pb, true))
         .await
         .map_err(|e| e.to_string())?
 }
@@ -110,7 +154,7 @@ pub async fn import_folder(folder_path: String) -> Result<Vec<ImageEntry>, Strin
 
         let entries: Vec<ImageEntry> = files
             .par_iter()
-            .filter_map(|p| process_image_entry(p).ok())
+            .filter_map(|p| process_image_entry(p, false).ok())
             .collect();
 
         Ok(entries)
@@ -139,30 +183,59 @@ pub async fn load_image_proxy(
         let thumb = thumbnail_path(&abs_path, &sha256_prefix).map_err(|e| e.to_string())?;
         let proxy = proxy_path(&abs_path, &sha256_prefix, target_edge).map_err(|e| e.to_string())?;
 
-        let decoder = JpegPngDecoder;
-        let decoded = decoder.decode_full(&abs_path).map_err(|e| e.to_string())?;
+        // Fast path: if BOTH proxy and thumb already exist on disk, NEVER decode the full 24-45MP image again!
+        let (src_w, src_h, orientation, format, color_space) = if proxy.exists() && thumb.exists() {
+            if let Some((w, h, o, f)) = read_fast_cached_meta(&abs_path, &sha256_prefix) {
+                (w, h, o, f, "srgb".to_string())
+            } else {
+                let (w, h) = image::image_dimensions(&abs_path).unwrap_or((1, 1));
+                let ext = abs_path
+                    .extension()
+                    .and_then(|e| e.to_str())
+                    .unwrap_or("")
+                    .to_ascii_lowercase();
+                let fmt = if ext == "png" { "png" } else { "jpeg" }.to_string();
+                (w, h, 1, fmt, "srgb".to_string())
+            }
+        } else {
+            let decoder = JpegPngDecoder;
+            let decoded = decoder.decode_full(&abs_path).map_err(|e| e.to_string())?;
 
-        if !thumb.exists() {
-            let thumb_img = resize_image(&decoded.image, THUMB_MAX_EDGE).map_err(|e| e.to_string())?;
-            write_jpeg_atomic(&thumb_img, &thumb, 82).map_err(|e| e.to_string())?;
-        }
+            let proxy_img = if !proxy.exists() {
+                let p = resize_image(&decoded.image, target_edge).map_err(|e| e.to_string())?;
+                write_jpeg_atomic(&p, &proxy, 90).map_err(|e| e.to_string())?;
+                Some(p)
+            } else {
+                None
+            };
 
-        let (proxy_w, proxy_h) =
-            compute_fit_dimensions(decoded.width, decoded.height, target_edge);
-        if !proxy.exists() {
-            let proxy_img = resize_image(&decoded.image, target_edge).map_err(|e| e.to_string())?;
-            write_jpeg_atomic(&proxy_img, &proxy, 90).map_err(|e| e.to_string())?;
-        }
+            if !thumb.exists() {
+                let src_for_thumb = proxy_img.as_ref().unwrap_or(&decoded.image);
+                let thumb_img =
+                    resize_image(src_for_thumb, THUMB_MAX_EDGE).map_err(|e| e.to_string())?;
+                write_jpeg_atomic(&thumb_img, &thumb, 82).map_err(|e| e.to_string())?;
+            }
+
+            (
+                decoded.width,
+                decoded.height,
+                decoded.orientation,
+                decoded.format,
+                decoded.color_space,
+            )
+        };
+
+        let (proxy_w, proxy_h) = compute_fit_dimensions(src_w, src_h, target_edge);
 
         let source_meta = SourceMeta {
             file_name: file_name.clone(),
             absolute_path: abs_path.to_string_lossy().to_string(),
             sha256_prefix: sha256_prefix.clone(),
-            width: decoded.width,
-            height: decoded.height,
-            orientation: decoded.orientation,
-            format: decoded.format.clone(),
-            color_space: decoded.color_space.clone(),
+            width: src_w,
+            height: src_h,
+            orientation,
+            format: format.clone(),
+            color_space,
         };
 
         let proxy_meta = ProxyMeta {
@@ -183,10 +256,10 @@ pub async fn load_image_proxy(
             sidecar_path: sidecar_path.to_string_lossy().to_string(),
             has_sidecar: sidecar_path.exists(),
             sha256_prefix,
-            width: decoded.width,
-            height: decoded.height,
-            orientation: decoded.orientation,
-            format: decoded.format,
+            width: src_w,
+            height: src_h,
+            orientation,
+            format,
             thumb_path: thumb.to_string_lossy().to_string(),
         };
 

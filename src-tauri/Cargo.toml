@@ -33,3 +33,20 @@ default = []
 # Enable real ONNX Runtime dynamic loading when local .onnx models & libonnxruntime are installed.
 onnx = []
 
+# Optimize image decoding/resizing even in `pnpm tauri dev` (avoids 15-40x debug slowdown on 24MP+ photos)
+[profile.dev.package.image]
+opt-level = 3
+
+[profile.dev.package.zune-jpeg]
+opt-level = 3
+
+[profile.dev.package.png]
+opt-level = 3
+
+[profile.dev.package.fast_image_resize]
+opt-level = 3
+
+[profile.dev.package.moxcms]
+opt-level = 3
+
+
