@@ -14,11 +14,11 @@ import { CanvasViewport } from "./components/workspace/CanvasViewport";
 import { Filmstrip } from "./components/filmstrip/Filmstrip";
 import { Inspector } from "./components/inspector/Inspector";
 import type { SyncColorGroups } from "./engine/colorSpec";
+import { detectFacesLocally } from "./engine/faceLandmarker";
 import { parseCubeLut } from "./engine/LutLoader";
 import { useEditStore } from "./store/useEditStore";
 import { useProjectStore, type ProxyMaxEdge } from "./store/useProjectStore";
 import {
-  analyzeFacesCmd,
   batchSyncColorCmd,
   getCachedLandmarksCmd,
   getVisionStatusCmd,
@@ -33,8 +33,8 @@ import {
   readLutFileCmd,
   resolveLocalImageUrl,
   restoreBatchSyncColorCmd,
+  saveFaceAnalysisCmd,
   saveSidecarCmd,
-  seedDemoFaceLandmarksCmd,
   setForceCpuOnlyCmd,
 } from "./utils/tauriBridge";
 
@@ -136,9 +136,14 @@ export default function App() {
           proxyHeight: res.proxyHeight,
         });
         await loadLutFromPath(res.sidecar.color.lut.filePath);
-        // Load cached face landmarks instantly if already analyzed (< 30 ms, no re-inference)
+        // Load cached face landmarks instantly if already analyzed by real detector (< 30 ms)
         const cached = await getCachedLandmarksCmd(target.absolutePath);
-        if (token === loadTokenRef.current && cached) {
+        if (
+          token === loadTokenRef.current &&
+          cached &&
+          cached.faces.length > 0 &&
+          !cached.meshModel.includes("_manual")
+        ) {
           setFaceAnalysis(cached);
         }
         setStatus(`Đang mở: ${res.entry.fileName} (${res.proxyWidth}×${res.proxyHeight} proxy)`);
@@ -373,18 +378,42 @@ export default function App() {
 
   const handleAnalyzeFaces = async (force: boolean) => {
     const active = images.find((i) => i.id === activeId);
-    if (!active || !isTauriRuntime()) return;
+    const currentProxyUrl = useEditStore.getState().proxyUrl;
+    const forceCpu = useEditStore.getState().visionStatus?.ep.forceCpuOnly ?? false;
+    if (!active || !currentProxyUrl || !isTauriRuntime()) return;
+
     setAnalyzingFaces(true);
     setVisionError(null);
     try {
-      const result = await analyzeFacesCmd(active.absolutePath, force);
-      setFaceAnalysis(result);
+      // Check deterministic disk/LRU cache first unless force re-analyze
+      if (!force) {
+        const cached = await getCachedLandmarksCmd(active.absolutePath);
+        if (cached && cached.faces.length > 0 && cached.meshModel.includes("mediapipe_facelandmarker")) {
+          setFaceAnalysis(cached);
+          setStatus(
+            `Đã nạp ${cached.faces.length} khuôn mặt từ Cache (${cached.executionProvider})`
+          );
+          return;
+        }
+      }
+
+      setStatus("Đang nhận diện khuôn mặt bằng MediaPipe FaceLandmarker (478 điểm)...");
+      const detected = await detectFacesLocally(currentProxyUrl, forceCpu);
+      if (detected.faces.length === 0) {
+        setFaceAnalysis(detected);
+        setVisionError(
+          "Không tìm thấy khuôn mặt rõ nét trong ảnh. Hãy thử ảnh chân dung chính diện/đủ sáng hoặc tắt/bật chế độ CPU-only."
+        );
+        return;
+      }
+
+      // Persist exact normalized landmarks into Rust atomic disk cache + LRU + sidecar
+      const saved = await saveFaceAnalysisCmd(active.absolutePath, detected);
+      setFaceAnalysis(saved);
       const vStatus = await getVisionStatusCmd();
       setVisionStatus(vStatus);
       setStatus(
-        `Đã phát hiện ${result.faces.length} khuôn mặt (${result.executionProvider}${
-          result.fromCache ? " • Cache HIT" : ""
-        })`
+        `Nhận diện thành công ${saved.faces.length} khuôn mặt (${saved.executionProvider} • Đã lưu cache)`
       );
     } catch (err) {
       setVisionError(err instanceof Error ? err.message : String(err));
@@ -394,21 +423,8 @@ export default function App() {
   };
 
   const handleSeedDemoFaces = async () => {
-    const active = images.find((i) => i.id === activeId);
-    if (!active || !isTauriRuntime()) return;
-    setAnalyzingFaces(true);
-    setVisionError(null);
-    try {
-      const result = await seedDemoFaceLandmarksCmd(active.absolutePath);
-      setFaceAnalysis(result);
-      const vStatus = await getVisionStatusCmd();
-      setVisionStatus(vStatus);
-      setStatus("Đã đặt khung mặt mẫu vào cache — thử kéo 5 thanh nắn mặt!");
-    } catch (err) {
-      setVisionError(err instanceof Error ? err.message : String(err));
-    } finally {
-      setAnalyzingFaces(false);
-    }
+    // Re-analyze button hook (keeps props compatible)
+    await handleAnalyzeFaces(true);
   };
 
   const handleToggleForceCpu = async (enabled: boolean) => {

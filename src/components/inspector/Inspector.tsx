@@ -496,68 +496,47 @@ export function Inspector({
               <div className="flex items-center justify-between">
                 <span className="flex items-center gap-1.5 text-[11px] font-semibold">
                   <Cpu className="h-3.5 w-3.5 text-sky-400" />
-                  Local AI Engine (0đ API)
+                  MediaPipe 478 (100% Local)
                 </span>
                 <span className="rounded border border-emerald-500/40 bg-emerald-500/15 px-1.5 py-0.5 font-mono text-[9px] text-emerald-300">
-                  EP: {visionStatus?.ep.activeLabel ?? "CPU"}
+                  {faceAnalysis?.executionProvider ??
+                    (visionStatus?.ep.forceCpuOnly ? "CPU (WASM)" : "GPU → CPU")}
                 </span>
               </div>
 
-              {visionStatus && (
-                <div className="space-y-1 text-[10px] text-studio-muted">
-                  <div>
-                    Chuỗi ưu tiên: {visionStatus.ep.preferredChain.join(" → ")}
-                  </div>
-                  {visionStatus.ep.fallbackReason && (
-                    <div className="text-amber-300/90">
-                      Fallback: {visionStatus.ep.fallbackReason}
-                    </div>
-                  )}
-                  <div className="flex flex-wrap gap-1 pt-0.5">
-                    {visionStatus.models.map((m) => (
-                      <span
-                        key={m.id}
-                        className={`rounded border px-1.5 py-0.5 font-mono text-[9px] ${
-                          m.exists
-                            ? "border-emerald-500/40 text-emerald-300"
-                            : "border-studio-border text-studio-muted"
-                        }`}
-                      >
-                        {m.fileName}: {m.exists ? "OK" : "chưa có"}
-                      </span>
-                    ))}
-                  </div>
-                </div>
-              )}
+              <div className="space-y-1 text-[10px] text-studio-muted">
+                <div>Model: face_landmarker.task (offline, 0đ API)</div>
+                <div>Auto-fallback: WebGL2 GPU → WASM CPU</div>
+              </div>
 
-              <label className="flex cursor-pointer items-center gap-2 pt-1 text-[10px] text-studio-muted">
+              <label className="flex cursor-pointer items-center gap-2 pt-0.5 text-[10px] text-studio-muted">
                 <input
                   type="checkbox"
                   checked={visionStatus?.ep.forceCpuOnly ?? false}
                   onChange={(e) => onToggleForceCpu(e.target.checked)}
                   className="accent-blue-500"
                 />
-                Ép chế độ CPU-only (an toàn khi GPU/driver lỗi)
+                Ép chế độ CPU (WASM) nếu GPU/driver lỗi
               </label>
 
-              <div className="grid grid-cols-2 gap-1.5 pt-1">
+              <div className="grid grid-cols-[1fr_auto] gap-1.5 pt-1">
                 <button
                   type="button"
                   onClick={() => onAnalyzeFaces(false)}
                   disabled={isAnalyzingFaces}
-                  className="flex items-center justify-center gap-1 rounded-md bg-studio-accent px-2 py-1.5 text-[11px] font-medium text-white transition hover:brightness-110 disabled:opacity-50"
+                  className="flex items-center justify-center gap-1.5 rounded-md bg-studio-accent px-2 py-1.5 text-[11px] font-medium text-white transition hover:brightness-110 disabled:opacity-50"
                 >
                   <ScanFace className="h-3.5 w-3.5" />
-                  {isAnalyzingFaces ? "Đang quét..." : "Phân tích mặt"}
+                  {isAnalyzingFaces ? "Đang nhận diện..." : "Phân tích mặt"}
                 </button>
                 <button
                   type="button"
                   onClick={onSeedDemoFaces}
                   disabled={isAnalyzingFaces}
-                  title="Tạo khung mặt mẫu trong cache để test nhanh thuật toán nắn mặt WebGL2 khi chưa có file .onnx"
-                  className="rounded-md border border-studio-border bg-studio-panel px-2 py-1.5 text-[10px] text-studio-text transition hover:bg-studio-border disabled:opacity-50"
+                  title="Bỏ qua cache và chạy lại nhận diện khuôn mặt"
+                  className="flex items-center justify-center rounded-md border border-studio-border bg-studio-panel px-2.5 py-1.5 text-[10px] text-studio-text transition hover:bg-studio-border disabled:opacity-50"
                 >
-                  Đặt khung mẫu
+                  <RefreshCw className="h-3.5 w-3.5" />
                 </button>
               </div>
 

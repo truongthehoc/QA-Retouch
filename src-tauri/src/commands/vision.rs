@@ -115,3 +115,26 @@ pub async fn seed_demo_face_landmarks(
     .await
     .map_err(|e| e.to_string())?
 }
+
+/// Persists real local MediaPipe FaceLandmarker (478-point) detection results
+/// into the deterministic disk cache (`.qa_cache/<cache_key>/face_analysis.json`),
+/// Memory LRU cache, and `.qaretouch.json` sidecar.
+#[tauri::command]
+pub async fn save_face_analysis(
+    engine: State<'_, Arc<VisionEngine>>,
+    image_path: String,
+    analysis: FaceAnalysisResult,
+) -> Result<FaceAnalysisResult, String> {
+    let eng = engine.inner().clone();
+    let pb = PathBuf::from(&image_path);
+
+    tauri::async_runtime::spawn_blocking(move || {
+        let stored = eng
+            .store_custom_analysis(&pb, analysis)
+            .map_err(|e| e.to_string())?;
+        sync_analysis_into_sidecar(&pb, &stored);
+        Ok(stored)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}

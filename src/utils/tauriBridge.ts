@@ -142,3 +142,10 @@ export async function seedDemoFaceLandmarksCmd(
 ): Promise<import("../schemas/editState").FaceAnalysisResult> {
   return invoke("seed_demo_face_landmarks", { imagePath, bboxesNorm });
 }
+
+export async function saveFaceAnalysisCmd(
+  imagePath: string,
+  analysis: import("../schemas/editState").FaceAnalysisResult
+): Promise<import("../schemas/editState").FaceAnalysisResult> {
+  return invoke("save_face_analysis", { imagePath, analysis });
+}
