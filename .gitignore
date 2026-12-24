@@ -1,0 +1,13 @@
+# Dependencies
+node_modules/
+.pnpm-store/
+
+# Build output
+dist/
+src-tauri/target/
+
+# Local cache & temp
+.qa_cache/
+*.tmp
+.DS_Store
+Thumbs.db
